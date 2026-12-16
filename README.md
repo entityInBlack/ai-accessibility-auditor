@@ -116,7 +116,7 @@ A fix can also carry `needs_review: true` when it embeds an assumption worth a h
 - At most 20 violating elements are processed per scan, most severe first. The full count is still reported as `total_violations_found`.
 - A scan stops processing new elements after `SCAN_TIME_BUDGET_S` seconds (default 240).
 - At most `MAX_CONCURRENT_SCANS` scans run at once (default 2); extra requests get HTTP 429.
-- LLM calls retry up to 3 times on rate-limit and transient server errors, honoring `Retry-After`.
+- LLM calls retry up to 3 times on transient server errors. A rate-limited model is swapped at once for the next one in `LLM_FALLBACK_MODELS` and left alone until its `Retry-After` time has passed. When every model is used up, the affected fixes say so in their `detail`.
 - The verification rescan is scoped to the single element that was fixed, so a fix is judged on its own element rather than on axe's description of it. A rescan that cannot be completed is reported as `not_verified`, never as `verified`.
 
 ---
@@ -269,6 +269,7 @@ Set these in `.env` (local) or through `env_file` (Docker). Only `LLM_API_KEY` i
 | `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Any OpenAI-compatible host (OpenRouter, Cerebras, Fireworks, and others) |
 | `LLM_MODEL` | `openai/gpt-oss-20b` | Model id for your provider |
 | `LLM_TIMEOUT` | `60` | Seconds before an LLM call is considered failed |
+| `LLM_FALLBACK_MODELS` | `openai/gpt-oss-120b,openai/gpt-oss-20b` on Groq, none elsewhere | Models to switch to, in order, when the current one is rate limited. Comma-separated; `none` turns switching off |
 | `SANITY_CHECK` | `1` | Set to `0` to skip the second (self-check) LLM call per violation |
 | `DEFAULT_PAGE_LANG` | `en` | Fallback language for `html-has-lang` fixes |
 | `MAX_CONCURRENT_SCANS` | `2` | Scans allowed to run at once before the API answers 429 |
@@ -371,7 +372,7 @@ pytest
 ruff check .
 ```
 
-The suite has 57 tests covering the API endpoints, the SSRF guard, the rule registry and WCAG mapping, LLM response parsing and validation, the configuration handling, and the fixer helpers (including the verification rescan). None of them need a real LLM key or a network connection to a target site.
+The suite has 63 tests covering the API endpoints, the SSRF guard, the rule registry and WCAG mapping, LLM response parsing and validation, the configuration handling, and the fixer helpers (including the verification rescan). None of them need a real LLM key or a network connection to a target site.
 
 ---
 

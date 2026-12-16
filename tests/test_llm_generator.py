@@ -39,10 +39,17 @@ def _isolate_config(case, env=None):
         mock.patch.object(llm, "_ENV_FILE", env_file),
         mock.patch.object(llm, "_LOADED_FROM_FILE", {}),
         mock.patch.dict("os.environ", env or {}),
+        mock.patch.dict(llm._cooling_until, clear=True),
     ):
         patcher.start()
         case.addCleanup(patcher.stop)
-    for name in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_TIMEOUT"):
+    for name in (
+        "LLM_API_KEY",
+        "LLM_BASE_URL",
+        "LLM_MODEL",
+        "LLM_TIMEOUT",
+        "LLM_FALLBACK_MODELS",
+    ):
         if name not in (env or {}):
             os.environ.pop(name, None)
     return env_file
@@ -56,6 +63,7 @@ class LLMRetryTests(unittest.TestCase):
         self.addCleanup(s.stop)
 
     def test_retries_429_then_succeeds(self):
+        os.environ["LLM_FALLBACK_MODELS"] = "none"
         with mock.patch(
             "requests.post", side_effect=[_resp(429), _resp(200, OK_BODY)]
         ) as post:
@@ -87,6 +95,69 @@ class LLMRetryTests(unittest.TestCase):
         os.environ.pop("LLM_API_KEY")
         with self.assertRaises(llm.LLMUnavailable):
             llm.llm_chat("p")
+
+
+class LLMFallbackTests(unittest.TestCase):
+    def setUp(self):
+        _isolate_config(self, {"LLM_API_KEY": "k", "LLM_MODEL": "openai/gpt-oss-120b"})
+        sleeper = mock.patch.object(llm.time, "sleep")
+        self.sleep = sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    def _models_called(self, post):
+        return [c.kwargs["json"]["model"] for c in post.call_args_list]
+
+    def test_switches_model_at_once_and_skips_it_afterwards(self):
+        limited = _resp(429, headers={"Retry-After": "900"})
+        answers = [limited, _resp(200, OK_BODY), _resp(200, OK_BODY)]
+        seen = []
+
+        def post(*args, **kwargs):
+            seen.append(kwargs["json"]["model"])
+            return answers.pop(0)
+
+        with mock.patch("requests.post", side_effect=post):
+            llm.llm_chat("p")
+            llm.llm_chat("p")
+        self.assertEqual(
+            seen, ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-20b"]
+        )
+        self.sleep.assert_not_called()
+
+    def test_every_model_used_up_raises_quota_error_without_waiting(self):
+        limited = _resp(429, headers={"Retry-After": "900"})
+        with mock.patch("requests.post", return_value=limited) as post:
+            with self.assertRaises(llm.LLMQuotaExceeded):
+                llm.llm_chat("p")
+            with self.assertRaises(llm.LLMQuotaExceeded):
+                llm.llm_chat("p")
+        self.assertEqual(post.call_count, 2)
+        self.sleep.assert_not_called()
+
+    def test_short_limit_on_every_model_is_bounded(self):
+        limited = _resp(429, headers={"Retry-After": "0"})
+        with (
+            mock.patch("requests.post", return_value=limited) as post,
+            self.assertRaises(llm.LLMQuotaExceeded),
+        ):
+            llm.llm_chat("p")
+        self.assertEqual(post.call_count, 4)
+
+    def test_fallbacks_can_be_turned_off(self):
+        os.environ["LLM_FALLBACK_MODELS"] = "none"
+        self.assertEqual(llm._models(llm._base_url()), ["openai/gpt-oss-120b"])
+
+    def test_other_providers_get_no_groq_fallbacks(self):
+        self.assertEqual(llm._models("https://example.com/v1"), ["openai/gpt-oss-120b"])
+
+    def test_quota_reason_reaches_the_report(self):
+        with mock.patch.object(
+            generator, "llm_json", side_effect=llm.LLMQuotaExceeded("used up")
+        ):
+            self.assertEqual(generator.generate_fix(CTX).failure_reason, "used up")
+            result = generator.generate_attribute_fix(CTX, "aria-label")
+        self.assertTrue(result.fix_generation_failed)
+        self.assertEqual(result.failure_reason, "used up")
 
 
 class LLMConfigTests(unittest.TestCase):

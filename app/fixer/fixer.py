@@ -304,7 +304,7 @@ def fix_and_verify_node(page: Page, violation: dict, node: dict) -> dict:
 
         fix = generate_attribute_fix(context, attribute, image_b64=image_b64)
         if fix.fix_generation_failed:
-            result["status"] = "fix_generation_failed"
+            result.update(status="fix_generation_failed", detail=fix.failure_reason)
             return result
 
         result.update(
@@ -318,7 +318,7 @@ def fix_and_verify_node(page: Page, violation: dict, node: dict) -> dict:
 
     fix = generate_fix(context)
     if fix.fix_generation_failed:
-        result["status"] = "fix_generation_failed"
+        result.update(status="fix_generation_failed", detail=fix.failure_reason)
         return result
 
     result.update(

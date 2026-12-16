@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
-from app.fixer.llm import LLMError, LLMUnavailable, llm_json
+from app.fixer.llm import LLMError, LLMQuotaExceeded, LLMUnavailable, llm_json
 from app.fixer.rules import get_hint
 
 SANITY_CHECK = os.environ.get("SANITY_CHECK", "1") == "1"
@@ -45,6 +45,7 @@ class FixResult:
     llm_validated: bool
     fix_generation_failed: bool = False
     attribute_value: str | None = None
+    failure_reason: str = ""
 
 
 _FORBIDDEN_TAGS = {"script", "style", "iframe", "object", "embed", "link", "meta", "base"}
@@ -190,6 +191,14 @@ def generate_attribute_fix(
         explanation = data["explanation"].strip()
     except LLMUnavailable:
         raise
+    except LLMQuotaExceeded as e:
+        return FixResult(
+            fix_code=None,
+            explanation=None,
+            llm_validated=False,
+            fix_generation_failed=True,
+            failure_reason=str(e),
+        )
     except (LLMError, KeyError, AttributeError):
         return FixResult(
             fix_code=None,
@@ -230,6 +239,14 @@ def generate_fix(violation_context: dict) -> FixResult:
         _check_fix_html_is_safe(fix_code)
     except LLMUnavailable:
         raise
+    except LLMQuotaExceeded as e:
+        return FixResult(
+            fix_code=None,
+            explanation=None,
+            llm_validated=False,
+            fix_generation_failed=True,
+            failure_reason=str(e),
+        )
     except (LLMError, KeyError, AttributeError):
         return FixResult(
             fix_code=None,

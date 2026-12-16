@@ -342,11 +342,13 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     mk(verified,"Fixes verified","good");
     mk(review,"Need manual review");
 
-    const cap=$("capNotice");
-    if(d.total_violations_found>d.violations_processed){
-      cap.hidden=false;
-      cap.textContent="Only the "+d.violations_processed+" most severe of "+d.total_violations_found+" violations were sent through fix generation (to stay within LLM rate limits).";
-    } else cap.hidden=true;
+    const cap=$("capNotice"), notes=[];
+    if(v.some(x=>(x.fix.detail||"").includes("usage limit")))
+      notes.push("The AI usage limit is used up, so some fixes could not be generated. Try again later.");
+    if(d.total_violations_found>d.violations_processed)
+      notes.push("Only the "+d.violations_processed+" most severe of "+d.total_violations_found+" violations were processed (limits on scan size and time).");
+    cap.hidden=!notes.length;
+    cap.textContent=notes.join(" ");
 
     const f=$("statusFilters"); f.textContent="";
     const addF=(key,label,n)=>{
