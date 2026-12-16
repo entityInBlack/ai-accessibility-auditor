@@ -7,6 +7,12 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /srv
 
+# libatomic1 is needed by the Node driver that Playwright ships; without it
+# `playwright install` cannot even start on a slim image.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libatomic1 \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install -r requirements.txt \
  && playwright install --with-deps chromium \

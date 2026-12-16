@@ -1,5 +1,6 @@
 import io
 import unittest
+from unittest import mock
 
 try:
     from app.fixer import fixer
@@ -45,6 +46,150 @@ class FixerHelperTests(unittest.TestCase):
         self.assertFalse(
             fixer.is_blank_image(png(lambda i: i.putpixel((3, 3), (255, 0, 0))))
         )
+
+    def test_resolve_target_keeps_http_urls_and_files_are_uris(self):
+        self.assertEqual(
+            fixer.resolve_target("https://example.com"), "https://example.com"
+        )
+        self.assertEqual(
+            fixer.resolve_target("http://example.com"), "http://example.com"
+        )
+        self.assertTrue(fixer.resolve_target("test_pages/mixed.html").startswith("file://"))
+
+
+@unittest.skipIf(fixer is None, "axe_playwright_python not installed")
+class RequestGuardTests(unittest.TestCase):
+    def _page(self):
+        page = mock.Mock()
+        session = page.context.new_cdp_session.return_value
+        session.send.return_value = {"frameTree": {"frame": {"id": "main"}}}
+        return page, session
+
+    def test_redirect_hop_to_a_private_address_is_failed(self):
+        (page, session), blocked = self._page(), []
+        fixer._install_request_guard(page, blocked)
+        on_paused = session.on.call_args.args[1]
+        with mock.patch.object(
+            fixer, "assert_public_host", side_effect=fixer.SSRFBlocked("no")
+        ):
+            on_paused(
+                {
+                    "requestId": "1",
+                    "frameId": "main",
+                    "resourceType": "Document",
+                    "request": {"url": "http://internal.example/x"},
+                }
+            )
+        self.assertEqual(session.send.call_args.args[0], "Fetch.failRequest")
+        self.assertEqual(blocked, ["http://internal.example/x"])
+
+    def _blocked_after(self, navigation: bool, parent_frame=None) -> list[str]:
+        (page, _), route, blocked = self._page(), mock.Mock(), []
+        fixer._install_request_guard(page, blocked)
+        handle = page.route.call_args.args[1]
+        route.request.url = "http://internal.example/x"
+        route.request.is_navigation_request.return_value = navigation
+        route.request.frame.parent_frame = parent_frame
+        with mock.patch.object(
+            fixer, "assert_public_host", side_effect=fixer.SSRFBlocked("no")
+        ):
+            handle(route)
+        route.abort.assert_called_once()
+        return blocked
+
+    def test_blocked_page_navigation_is_recorded(self):
+        self.assertEqual(self._blocked_after(True), ["http://internal.example/x"])
+
+    def test_blocked_subresource_or_iframe_is_not_recorded(self):
+        self.assertEqual(self._blocked_after(False), [])
+        self.assertEqual(self._blocked_after(True, parent_frame=mock.Mock()), [])
+
+
+@unittest.skipIf(fixer is None, "axe_playwright_python not installed")
+class RescanTests(unittest.TestCase):
+    """The verification rescan must not depend on how axe spells the target.
+
+    Axe may describe the same element as '#email' on one run and as
+    'form > input#email' on the next. Matching the target strings would miss
+    a still-broken element and report the fix as verified.
+    """
+
+    def _axe_returning(self, violations):
+        axe = mock.Mock()
+        axe.run.return_value.response = {"violations": violations}
+        return axe
+
+    def test_rescan_is_scoped_to_the_element(self):
+        page = mock.Mock()
+        axe = self._axe_returning([])
+        with mock.patch.object(fixer, "Axe", return_value=axe):
+            fixer.rescan_and_check(page, "#email")
+        axe.run.assert_called_once_with(page, "#email")
+
+    def test_violations_on_the_element_are_returned(self):
+        page = mock.Mock()
+        axe = self._axe_returning([{"id": "label", "nodes": []}])
+        with mock.patch.object(fixer, "Axe", return_value=axe):
+            out = fixer.rescan_and_check(page, "#email")
+        self.assertEqual(out, ["label"])
+
+    def test_a_failed_rescan_never_counts_as_verified(self):
+        page = mock.Mock()
+        axe = mock.Mock()
+        axe.run.side_effect = fixer.PlaywrightError("boom")
+        with mock.patch.object(fixer, "Axe", return_value=axe):
+            out = fixer.rescan_and_check(page, "#email")
+        self.assertIn(fixer.RESCAN_FAILED, out)
+
+    def test_decide_rejects_a_fix_when_the_rescan_failed(self):
+        page = mock.Mock()
+        result = {
+            "rule_id": "label",
+            "rescan_validated": False,
+            "status": None,
+            "detail": "",
+        }
+        with (
+            mock.patch.object(
+                fixer, "rescan_and_check", return_value=[fixer.RESCAN_FAILED]
+            ),
+            mock.patch.object(fixer, "revert_fix"),
+        ):
+            out = fixer._decide(page, "#email", "label", set(), result)
+        self.assertFalse(out["rescan_validated"])
+        self.assertEqual(out["status"], "not_verified")
+
+    def test_decide_keeps_a_fix_that_cleared_the_rule(self):
+        page = mock.Mock()
+        result = {
+            "rule_id": "label",
+            "rescan_validated": False,
+            "status": None,
+            "detail": "",
+        }
+        with mock.patch.object(fixer, "rescan_and_check", return_value=[]):
+            out = fixer._decide(page, "#email", "label", {"label"}, result)
+        self.assertTrue(out["rescan_validated"])
+        self.assertEqual(out["status"], "verified")
+
+    def test_decide_reverts_a_fix_that_introduced_a_new_rule(self):
+        page = mock.Mock()
+        result = {
+            "rule_id": "label",
+            "rescan_validated": False,
+            "status": None,
+            "detail": "",
+        }
+        with (
+            mock.patch.object(
+                fixer, "rescan_and_check", return_value=["color-contrast"]
+            ),
+            mock.patch.object(fixer, "revert_fix"),
+        ):
+            out = fixer._decide(page, "#email", "label", set(), result)
+        self.assertFalse(out["rescan_validated"])
+        self.assertEqual(out["status"], "not_verified")
+        self.assertIn("color-contrast", out["detail"])
 
 
 if __name__ == "__main__":

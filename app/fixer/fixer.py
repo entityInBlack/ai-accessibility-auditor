@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from axe_playwright_python.sync_playwright import Axe
 from PIL import Image
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Route, sync_playwright
 
 from app.fixer.generator import generate_attribute_fix, generate_fix
@@ -20,7 +21,8 @@ logger = logging.getLogger("accesspilot")
 
 CHROMIUM_ARGS = ["--no-sandbox"] if os.environ.get("CHROMIUM_NO_SANDBOX") == "1" else []
 
-PAGE_LOAD_TIMEOUT_MS = 300_000
+PAGE_LOAD_TIMEOUT_S = int(os.environ.get("PAGE_LOAD_TIMEOUT_S", "120"))
+PAGE_LOAD_TIMEOUT_MS = PAGE_LOAD_TIMEOUT_S * 1000
 NODE_TIMEOUT_MS = 10_000
 SCAN_TIME_BUDGET_S = int(os.environ.get("SCAN_TIME_BUDGET_S", "240"))
 MAX_VIOLATIONS_PROCESSED = 20
@@ -30,18 +32,29 @@ class ScanTimeout(Exception):
     pass
 
 
-def rescan_and_check(page: Page, selector: str) -> list[dict]:
-    axe = Axe()
-    violations = axe.run(page).response["violations"]
+# Sentinel rule id used when the verification rescan could not be completed.
+# A fix is never reported as verified without a working rescan.
+RESCAN_FAILED = "__rescan_failed__"
 
-    still_broken = []
-    for violation in violations:
-        for node in violation["nodes"]:
-            if selector in node["target"]:
-                still_broken.append(violation["id"])
-                break
 
-    return still_broken
+def rescan_and_check(page: Page, selector: str) -> list[str]:
+    """Return the ids of the rules that still fire on the element at `selector`.
+
+    The audit is scoped to the element instead of matching axe's `target`
+    strings. Axe is free to describe the same element differently between two
+    runs (a CSS path instead of an id, a nested list for shadow DOM), so
+    comparing target strings can miss a still-broken element and wrongly mark
+    a fix as verified.
+    """
+    try:
+        violations = Axe().run(page, selector).response["violations"]
+    except (PlaywrightError, KeyError, TypeError):
+        logger.exception("Rescan failed for %s", selector)
+        # Treat an unusable rescan as "still broken" so a fix is never
+        # reported as verified without proof.
+        return [RESCAN_FAILED]
+
+    return [violation["id"] for violation in violations]
 
 
 _REPLACE_JS = """
@@ -117,14 +130,16 @@ def surrounding_context(page: Page, selector: str) -> str | None:
 def element_screenshot(page: Page, selector: str) -> bytes | None:
     try:
         return page.locator(selector).screenshot(type="png", timeout=5000)
-    except Exception:
+    except PlaywrightError:
+        logger.warning("Could not screenshot %s", selector, exc_info=True)
         return None
 
 
 def is_blank_image(png: bytes) -> bool:
     try:
         colors = Image.open(io.BytesIO(png)).convert("RGB").getcolors(maxcolors=16)
-    except Exception:
+    except (OSError, ValueError):
+        logger.warning("Could not read the image bytes", exc_info=True)
         return False
     return colors is not None and len(colors) == 1
 
@@ -185,8 +200,12 @@ def _new_result(violation: dict, node: dict, strategy: str) -> dict:
 
 def _decide(page: Page, selector: str, rule_id: str, rules_before: set, result: dict) -> dict:
     rules_after = set(rescan_and_check(page, selector))
-    introduced = sorted(rules_after - rules_before)
-    passed = rule_id not in rules_after and not introduced
+    introduced = sorted(rules_after - rules_before - {RESCAN_FAILED})
+    passed = (
+        RESCAN_FAILED not in rules_after
+        and rule_id not in rules_after
+        and not introduced
+    )
     result["rescan_validated"] = passed
 
     if passed:
@@ -196,6 +215,8 @@ def _decide(page: Page, selector: str, rule_id: str, rules_before: set, result: 
     revert_fix(page)
     result["status"] = "not_verified"
     notes = []
+    if RESCAN_FAILED in rules_after:
+        notes.append("could not re-run the audit to verify the fix")
     if rule_id in rules_after:
         notes.append(f"'{rule_id}' still fires on the element")
     if introduced:
@@ -342,7 +363,7 @@ def fix_and_verify_node(page: Page, violation: dict, node: dict) -> dict:
 
 
 def resolve_target(target: str) -> str:
-    if target.startswith("http://") or target.startswith("https://"):
+    if target.startswith(("http://", "https://")):
         return target
     return Path(target).resolve().as_uri()
 
@@ -358,30 +379,63 @@ def _sort_key(pair: tuple[dict, dict]) -> tuple[int, tuple[int, ...]]:
 
 
 def _install_request_guard(page: Page, blocked: list[str]) -> None:
+    """Abort every request to a non-public address, including redirect hops.
+
+    `page.route` only sees the first URL of a redirect chain, so a public page
+    could redirect the browser to an internal one. A DevTools session pauses
+    each hop as well. `blocked` collects blocked page navigations only.
+    """
     host_ok: dict[str, bool] = {}
 
-    def handle(route: Route) -> None:
-        url = route.request.url
-        scheme = urlparse(url).scheme
-        if scheme in ("data", "blob", "about"):
-            route.continue_()
-            return
-        host = urlparse(url).hostname or ""
+    def allowed(url: str) -> bool:
+        parsed = urlparse(url)
+        if parsed.scheme in ("data", "blob", "about"):
+            return True
+        host = parsed.hostname or ""
         if host not in host_ok:
             try:
                 assert_public_host(url)
                 host_ok[host] = True
-            except Exception:
-                # Any failure (SSRFBlocked, UnicodeError, ...) blocks the
-                # request; never let an exception escape a route handler.
+            except (SSRFBlocked, UnicodeError, OSError, ValueError):
+                # Any failure (SSRFBlocked, UnicodeError, a DNS error, ...)
+                # blocks the request; never let an exception escape a handler.
                 host_ok[host] = False
-        if host_ok[host]:
+        return host_ok[host]
+
+    def handle(route: Route) -> None:
+        request = route.request
+        if allowed(request.url):
             route.continue_()
-        else:
-            blocked.append(url)
-            route.abort("blockedbyclient")
+            return
+        # Only a blocked page navigation explains a failed load. A blocked
+        # image or script must not turn a slow page into an SSRF error.
+        if request.is_navigation_request() and request.frame.parent_frame is None:
+            blocked.append(request.url)
+        route.abort("blockedbyclient")
 
     page.route("**/*", handle)
+
+    session = page.context.new_cdp_session(page)
+    main_frame = session.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+
+    def on_paused(event: dict) -> None:
+        url = event["request"]["url"]
+        request_id = {"requestId": event["requestId"]}
+        try:
+            if allowed(url):
+                session.send("Fetch.continueRequest", request_id)
+                return
+            if event.get("resourceType") == "Document" and event.get("frameId") == main_frame:
+                blocked.append(url)
+            session.send(
+                "Fetch.failRequest", {**request_id, "errorReason": "BlockedByClient"}
+            )
+        except PlaywrightError:
+            # The request is already gone, for example the page is closing.
+            logger.debug("Could not resolve a paused request", exc_info=True)
+
+    session.on("Fetch.requestPaused", on_paused)
+    session.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
 
 
 def _error_result(violation: dict, node: dict) -> dict:
@@ -411,9 +465,10 @@ def fix_page(fixture_path: str) -> dict:
                         "The page redirected to, or required, a non-public "
                         "address; internal and private targets can't be scanned."
                     ) from e
+                logger.warning("Could not load %s: %s", url, e)
                 raise ScanTimeout(
                     "The page failed to load or didn't finish loading "
-                    f"within {PAGE_LOAD_TIMEOUT_MS // 1000}s."
+                    f"within {PAGE_LOAD_TIMEOUT_S}s."
                 ) from e
 
             page.set_default_timeout(NODE_TIMEOUT_MS)
@@ -436,11 +491,12 @@ def fix_page(fixture_path: str) -> dict:
                 except LLMUnavailable:
                     raise
                 except Exception:
+                    # One unprocessable element must not abort the whole scan.
                     logger.exception("Failed processing %s", _selector_of(node))
                     try:
                         revert_fix(page)
-                    except Exception:
-                        pass
+                    except PlaywrightError:
+                        logger.warning("Could not revert the last fix", exc_info=True)
                     results.append(_error_result(violation, node))
         finally:
             browser.close()

@@ -69,7 +69,7 @@ What it does not do: it does not change your website. The output is a report of 
             v
    [Playwright: headless Chromium]
             |-- every request the page makes is checked by the same SSRF guard
-            |-- load the page (30 s limit)
+            |-- load the page (2 min limit)
             |-- run axe-core on the rendered DOM
             |-- sort violations worst-first, keep the 20 most severe
             |
@@ -79,8 +79,10 @@ What it does not do: it does not change your website. The output is a report of 
             |      manual        : page-structure issue, reported with axe's guidance
             |
             |-- apply the fix in the live DOM
-            |-- re-run axe-core, keep the fix only if the violation cleared
-            |   and no new violation was introduced (otherwise revert it)
+            |-- re-run axe-core scoped to that one element
+            |-- keep the fix only if the rule no longer fires on it
+            |   and no new rule was introduced (otherwise revert it)
+            |-- a rescan that fails counts as "not verified", never as verified
             v
       [JSON report]
 ```
@@ -100,8 +102,8 @@ Image alt text is generated from the surrounding page context. A solid single-co
 
 | Status | Meaning |
 |---|---|
-| `verified` | Fix applied and the rescan confirmed the violation cleared |
-| `not_verified` | Fix applied but did not resolve the issue (reverted) |
+| `verified` | Fix applied and the rescan of that element confirmed the violation cleared |
+| `not_verified` | Fix applied but did not resolve the issue, or the rescan could not be completed (reverted) |
 | `fix_generation_failed` | The model returned nothing usable |
 | `not_applicable` | The fix could not be applied safely (for example it changed the element's identity or content); reverted |
 | `manual_review` | Needs a human; the report carries axe's guidance |
@@ -115,6 +117,7 @@ A fix can also carry `needs_review: true` when it embeds an assumption worth a h
 - A scan stops processing new elements after `SCAN_TIME_BUDGET_S` seconds (default 240).
 - At most `MAX_CONCURRENT_SCANS` scans run at once (default 2); extra requests get HTTP 429.
 - LLM calls retry up to 3 times on rate-limit and transient server errors, honoring `Retry-After`.
+- The verification rescan is scoped to the single element that was fixed, so a fix is judged on its own element rather than on axe's description of it. A rescan that cannot be completed is reported as `not_verified`, never as `verified`.
 
 ---
 
@@ -133,7 +136,7 @@ app/
     wcag.py             Maps axe tags (wcag143) to dotted criteria (1.4.3)
 tests/                  pytest suite (API, security, rules, LLM parsing, helpers)
 test_pages/             Local HTML fixtures used during development
-results/                Example reports from real sites
+results/                Folder for reports written by run_batch_scan.py (git-ignored)
 run_batch_scan.py       Helper that scans a list of sites and saves JSON reports
 Dockerfile
 docker-compose.yml
@@ -245,7 +248,7 @@ Then open http://localhost:8000. Stop with `docker compose down`.
 
 ### What the container setup does
 
-- The image is based on `python:3.12-slim`, installs the requirements and Chromium with its system libraries, copies only the `app/` folder, and runs as a non-root user.
+- The image is based on `python:3.12-slim`, installs the requirements and Chromium with its system libraries (including `libatomic1`, which the Node driver Playwright bundles needs), copies only the `app/` folder, and runs as a non-root user.
 - Chromium runs with `--no-sandbox` inside the container (`CHROMIUM_NO_SANDBOX=1`), because Chromium cannot start its own sandbox as a non-root user in Docker. The container itself is the isolation layer.
 - A health check calls `/health` every 15 seconds.
 - `docker-compose.yml` limits the container to 2 GB of memory and 2 CPUs, gives Chromium a 1 GB `/dev/shm`, restarts it unless stopped, and publishes the port on `127.0.0.1:8000` only, so it is not reachable from other machines by default.
@@ -269,6 +272,7 @@ Set these in `.env` (local) or through `env_file` (Docker). Only `LLM_API_KEY` i
 | `SANITY_CHECK` | `1` | Set to `0` to skip the second (self-check) LLM call per violation |
 | `DEFAULT_PAGE_LANG` | `en` | Fallback language for `html-has-lang` fixes |
 | `MAX_CONCURRENT_SCANS` | `2` | Scans allowed to run at once before the API answers 429 |
+| `PAGE_LOAD_TIMEOUT_S` | `120` | Seconds the target page has to load before the scan gives up with a 504 |
 | `SCAN_TIME_BUDGET_S` | `240` | Seconds after which a scan stops processing further elements |
 | `CHROMIUM_NO_SANDBOX` | unset | Set to `1` to launch Chromium with `--no-sandbox`. The Dockerfile sets this; leave it unset on a normal local machine. |
 
@@ -341,7 +345,7 @@ Error responses (body is `{"error": "..."}`):
 | `422` | Malformed or non-http(s) URL, or the URL (or something the page loads or redirects to) points at a non-public address |
 | `429` | The server is already running its maximum number of scans; retry after the `Retry-After` header (30 seconds) |
 | `502` | The LLM provider is unreachable, misconfigured, or rejected the API key, or the scan failed unexpectedly |
-| `504` | The target page failed to load or did not finish loading within 30 seconds |
+| `504` | The target page failed to load or did not finish loading within 120 seconds (`PAGE_LOAD_TIMEOUT_S`) |
 
 ---
 
@@ -367,7 +371,7 @@ pytest
 ruff check .
 ```
 
-The suite has around 37 tests covering the API endpoints, the SSRF guard, the rule registry and WCAG mapping, LLM response parsing and validation, and fixer helpers. None of them need a real LLM key or a network connection to a target site.
+The suite has 57 tests covering the API endpoints, the SSRF guard, the rule registry and WCAG mapping, LLM response parsing and validation, the configuration handling, and the fixer helpers (including the verification rescan). None of them need a real LLM key or a network connection to a target site.
 
 ---
 

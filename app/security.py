@@ -27,7 +27,7 @@ def assert_public_host(url: str) -> None:
 
     try:
         addr_infos = socket.getaddrinfo(hostname, None)
-    except (socket.gaierror, UnicodeError) as e:
+    except (socket.gaierror, UnicodeError):
         # UnicodeError (e.g. idna "label empty"/"label too long") must be
         # converted here: Playwright can't re-wrap it and crashes with a
         # confusing TypeError.

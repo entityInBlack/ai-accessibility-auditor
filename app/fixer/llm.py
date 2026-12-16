@@ -1,17 +1,23 @@
 import json
 import os
 import time
+from pathlib import Path
 
 import requests
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
-load_dotenv()
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
-LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
-LLM_API_KEY = os.environ.get("LLM_API_KEY")
-LLM_MODEL = os.environ.get("LLM_MODEL", "openai/gpt-oss-20b")
+# load_dotenv() runs once, for the settings other modules read at import time.
+# Remember what it added, so that for the LLM settings below a copy that came
+# from the file is never mistaken for a variable set in the real environment.
+_names_before = set(os.environ)
+load_dotenv(_ENV_FILE)
+_LOADED_FROM_FILE = {k: v for k, v in os.environ.items() if k not in _names_before}
 
-LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "60"))
+_DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
+_DEFAULT_MODEL = "openai/gpt-oss-20b"
+_DEFAULT_TIMEOUT = 60
 
 LLM_MAX_ATTEMPTS = 3
 _RETRY_STATUSES = {429, 500, 502, 503, 504}
@@ -28,6 +34,37 @@ class LLMUnavailable(LLMError):
     pass
 
 
+def _setting(name: str, default: str = "") -> str:
+    """Read an LLM setting at call time.
+
+    A variable set in the real environment wins. Otherwise the value comes from
+    the .env file as it is now, so creating or editing it needs no restart.
+    """
+    value = os.environ.get(name)
+    if value is None or value == _LOADED_FROM_FILE.get(name):
+        value = dotenv_values(_ENV_FILE).get(name)
+    return value or default
+
+
+def _api_key() -> str:
+    return _setting("LLM_API_KEY")
+
+
+def _base_url() -> str:
+    return _setting("LLM_BASE_URL", _DEFAULT_BASE_URL).rstrip("/")
+
+
+def _model() -> str:
+    return _setting("LLM_MODEL", _DEFAULT_MODEL)
+
+
+def _timeout() -> int:
+    try:
+        return int(_setting("LLM_TIMEOUT", str(_DEFAULT_TIMEOUT)))
+    except ValueError:
+        return _DEFAULT_TIMEOUT
+
+
 def _backoff_seconds(response: requests.Response, attempt: int) -> float:
     try:
         wait = float(response.headers.get("Retry-After", ""))
@@ -39,15 +76,28 @@ def _backoff_seconds(response: requests.Response, attempt: int) -> float:
 def llm_chat(
     prompt: str, schema: dict | None = None, images: list[str] | None = None
 ) -> str:
-    if not LLM_API_KEY:
+    api_key = _api_key()
+    if not api_key:
         raise LLMUnavailable(
             "LLM_API_KEY is not set. Get a free key from your provider "
             "(default: https://console.groq.com/keys) and add it to .env"
         )
 
+    base_url = _base_url()
+    content: str | list[dict] = prompt
+    if images:
+        content = [{"type": "text", "text": prompt}]
+        for image_b64 in images:
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/png;base64,{image_b64}"},
+                }
+            )
+
     payload = {
-        "model": LLM_MODEL,
-        "messages": [{"role": "user", "content": prompt}],
+        "model": _model(),
+        "messages": [{"role": "user", "content": content}],
         "temperature": 0,
     }
     if schema is not None:
@@ -57,10 +107,10 @@ def llm_chat(
     for attempt in range(1, LLM_MAX_ATTEMPTS + 1):
         try:
             response = requests.post(
-                f"{LLM_BASE_URL}/chat/completions",
-                headers={"Authorization": f"Bearer {LLM_API_KEY}"},
+                f"{base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}"},
                 json=payload,
-                timeout=LLM_TIMEOUT,
+                timeout=_timeout(),
             )
             if response.status_code in (401, 403):
                 raise LLMUnavailable(
@@ -73,7 +123,7 @@ def llm_chat(
             response.raise_for_status()
             break
         except requests.exceptions.ConnectionError as e:
-            raise LLMUnavailable(f"Can't reach {LLM_BASE_URL}: {e}") from e
+            raise LLMUnavailable(f"Can't reach {base_url}: {e}") from e
         except requests.exceptions.RequestException as e:
             raise LLMError(f"LLM request failed: {e}") from e
 

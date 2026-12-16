@@ -1,4 +1,7 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import requests
@@ -26,11 +29,28 @@ def _resp(status, body=None, headers=None):
 OK_BODY = '{"choices":[{"message":{"content":"{\\"a\\":1}"}}]}'
 
 
+def _isolate_config(case, env=None):
+    """Point the module at a temporary .env and control the environment, so no
+    test depends on the developer's own settings. Returns the .env path."""
+    tmp = tempfile.TemporaryDirectory()
+    case.addCleanup(tmp.cleanup)
+    env_file = Path(tmp.name) / ".env"
+    for patcher in (
+        mock.patch.object(llm, "_ENV_FILE", env_file),
+        mock.patch.object(llm, "_LOADED_FROM_FILE", {}),
+        mock.patch.dict("os.environ", env or {}),
+    ):
+        patcher.start()
+        case.addCleanup(patcher.stop)
+    for name in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_TIMEOUT"):
+        if name not in (env or {}):
+            os.environ.pop(name, None)
+    return env_file
+
+
 class LLMRetryTests(unittest.TestCase):
     def setUp(self):
-        p = mock.patch.object(llm, "LLM_API_KEY", "test-key")
-        p.start()
-        self.addCleanup(p.stop)
+        _isolate_config(self, {"LLM_API_KEY": "test-key"})
         s = mock.patch("time.sleep")
         self.sleep = s.start()
         self.addCleanup(s.stop)
@@ -44,15 +64,19 @@ class LLMRetryTests(unittest.TestCase):
         self.sleep.assert_called_once()
 
     def test_gives_up_after_max_attempts(self):
-        with mock.patch("requests.post", return_value=_resp(503)) as post:
-            with self.assertRaises(llm.LLMError):
-                llm.llm_chat("p")
+        with (
+            mock.patch("requests.post", return_value=_resp(503)) as post,
+            self.assertRaises(llm.LLMError),
+        ):
+            llm.llm_chat("p")
         self.assertEqual(post.call_count, llm.LLM_MAX_ATTEMPTS)
 
     def test_bad_key_is_unavailable_and_not_retried(self):
-        with mock.patch("requests.post", return_value=_resp(401)) as post:
-            with self.assertRaises(llm.LLMUnavailable):
-                llm.llm_chat("p")
+        with (
+            mock.patch("requests.post", return_value=_resp(401)) as post,
+            self.assertRaises(llm.LLMUnavailable),
+        ):
+            llm.llm_chat("p")
         self.assertEqual(post.call_count, 1)
 
     def test_retry_after_is_capped(self):
@@ -60,9 +84,80 @@ class LLMRetryTests(unittest.TestCase):
         self.assertEqual(wait, llm._MAX_BACKOFF_S)
 
     def test_missing_key(self):
-        with mock.patch.object(llm, "LLM_API_KEY", None):
-            with self.assertRaises(llm.LLMUnavailable):
-                llm.llm_chat("p")
+        os.environ.pop("LLM_API_KEY")
+        with self.assertRaises(llm.LLMUnavailable):
+            llm.llm_chat("p")
+
+
+class LLMConfigTests(unittest.TestCase):
+    """Settings are read on every call, so a .env file created or edited after
+    the process started is picked up."""
+
+    def setUp(self):
+        self.env_file = _isolate_config(self)
+
+    def test_env_file_created_after_start_is_picked_up(self):
+        self.assertEqual(llm._api_key(), "")
+        self.env_file.write_text("LLM_API_KEY=late-key\n")
+        self.assertEqual(llm._api_key(), "late-key")
+
+    def test_env_file_edit_replaces_the_value_loaded_at_start(self):
+        os.environ["LLM_MODEL"] = "old/model"  # what load_dotenv() left behind
+        llm._LOADED_FROM_FILE["LLM_MODEL"] = "old/model"
+        self.env_file.write_text("LLM_MODEL=new/model\n")
+        self.assertEqual(llm._model(), "new/model")
+
+    def test_real_environment_wins_over_the_env_file(self):
+        self.env_file.write_text("LLM_API_KEY=from-file\n")
+        os.environ["LLM_API_KEY"] = "from-env"
+        self.assertEqual(llm._api_key(), "from-env")
+
+    def test_api_key_is_read_from_the_environment(self):
+        with mock.patch.dict("os.environ", {"LLM_API_KEY": "from-env"}):
+            self.assertEqual(llm._api_key(), "from-env")
+
+    def test_base_url_is_read_from_the_environment(self):
+        with mock.patch.dict("os.environ", {"LLM_BASE_URL": "https://example.com/v1/"}):
+            self.assertEqual(llm._base_url(), "https://example.com/v1")
+
+    def test_model_is_read_from_the_environment(self):
+        with mock.patch.dict("os.environ", {"LLM_MODEL": "some/model"}):
+            self.assertEqual(llm._model(), "some/model")
+
+    def test_timeout_is_read_from_the_environment(self):
+        with mock.patch.dict("os.environ", {"LLM_TIMEOUT": "12"}):
+            self.assertEqual(llm._timeout(), 12)
+
+    def test_invalid_timeout_falls_back_to_the_default(self):
+        with mock.patch.dict("os.environ", {"LLM_TIMEOUT": "not-a-number"}):
+            self.assertEqual(llm._timeout(), llm._DEFAULT_TIMEOUT)
+
+
+class LLMImagePayloadTests(unittest.TestCase):
+    """Images must reach the provider; dropping them silently would leave the
+    prompt claiming a picture is attached when the model got none."""
+
+    def setUp(self):
+        _isolate_config(self, {"LLM_API_KEY": "test-key"})
+
+    def test_images_are_sent_as_image_url_parts(self):
+        with mock.patch(
+            "requests.post", return_value=_resp(200, OK_BODY)
+        ) as post:
+            llm.llm_chat("look at this", images=["QUJD"])
+        content = post.call_args.kwargs["json"]["messages"][0]["content"]
+        self.assertIsInstance(content, list)
+        self.assertEqual(content[0], {"type": "text", "text": "look at this"})
+        self.assertEqual(content[1]["type"], "image_url")
+        self.assertTrue(content[1]["image_url"]["url"].startswith("data:image/png;base64,"))
+
+    def test_without_images_the_prompt_is_plain_text(self):
+        with mock.patch(
+            "requests.post", return_value=_resp(200, OK_BODY)
+        ) as post:
+            llm.llm_chat("plain prompt")
+        content = post.call_args.kwargs["json"]["messages"][0]["content"]
+        self.assertEqual(content, "plain prompt")
 
 
 class GeneratorTests(unittest.TestCase):
@@ -115,9 +210,11 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(r.attribute_value, "")
 
     def test_unavailable_propagates(self):
-        with mock.patch.object(generator, "llm_json", side_effect=llm.LLMUnavailable("x")):
-            with self.assertRaises(llm.LLMUnavailable):
-                generator.generate_fix(CTX)
+        with (
+            mock.patch.object(generator, "llm_json", side_effect=llm.LLMUnavailable("x")),
+            self.assertRaises(llm.LLMUnavailable),
+        ):
+            generator.generate_fix(CTX)
 
 
 if __name__ == "__main__":

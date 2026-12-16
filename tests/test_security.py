@@ -34,26 +34,28 @@ class AssertPublicHostTests(unittest.TestCase):
     def test_any_private_answer_blocks(self):
         with mock.patch(
             "socket.getaddrinfo", return_value=_addrinfo("8.8.8.8", "10.0.0.1")
-        ):
-            with self.assertRaises(SSRFBlocked):
-                assert_public_host("https://mixed.example/")
+        ), self.assertRaises(SSRFBlocked):
+            assert_public_host("https://mixed.example/")
 
     def test_message_does_not_leak_resolved_ip(self):
-        with mock.patch("socket.getaddrinfo", return_value=_addrinfo("10.1.2.3")):
-            with self.assertRaises(SSRFBlocked) as ctx:
-                assert_public_host("https://internal.example/")
+        with (
+            mock.patch("socket.getaddrinfo", return_value=_addrinfo("10.1.2.3")),
+            self.assertRaises(SSRFBlocked) as ctx,
+        ):
+            assert_public_host("https://internal.example/")
         self.assertNotIn("10.1.2.3", str(ctx.exception))
 
     def test_unresolvable_host_blocked(self):
-        with mock.patch("socket.getaddrinfo", side_effect=socket.gaierror("nope")):
-            with self.assertRaises(SSRFBlocked):
-                assert_public_host("https://nonexistent.invalid/")
+        with (
+            mock.patch("socket.getaddrinfo", side_effect=socket.gaierror("nope")),
+            self.assertRaises(SSRFBlocked),
+        ):
+            assert_public_host("https://nonexistent.invalid/")
 
     def test_non_http_scheme_blocked(self):
         for url in ["file:///etc/passwd", "ftp://example.com/", "javascript:alert(1)"]:
-            with self.subTest(url=url):
-                with self.assertRaises(SSRFBlocked):
-                    assert_public_host(url)
+            with self.subTest(url=url), self.assertRaises(SSRFBlocked):
+                assert_public_host(url)
 
     def test_literal_metadata_ip_blocked(self):
         with self.assertRaises(SSRFBlocked):
