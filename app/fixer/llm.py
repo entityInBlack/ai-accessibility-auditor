@@ -65,6 +65,31 @@ _EXTRA_PROVIDERS = (
         "https://integrate.api.nvidia.com/v1",
         "z-ai/glm-5.3-flash,nvidia/nemotron-3.5-lightning-30b-a3b",
     ),
+    (
+        "REQUESTY_API_KEY",
+        "REQUESTY_MODELS",
+        "https://router.requesty.ai/v1",
+        "google/gemma-4-31b-it,nvidia/nemotron-3-super-120b-a12b",
+    ),
+)
+# Services that answer without any key. Page content is sent to them, so each is
+# used only when named in KEYLESS_PROVIDERS: (name, base URL, models).
+_KEYLESS_PROVIDERS = (
+    (
+        "ovh",
+        "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+        "gpt-oss-120b,gpt-oss-20b,Qwen3.8-27B",
+    ),
+    (
+        "kilo",
+        "https://api.kilo.ai/api/gateway",
+        # fastest first in tools/benchmark_free_models.py
+        (
+            "upstage/solar-mini-4-5-free,"
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,"
+            "kilo-auto/free,nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free"
+        ),
+    ),
 )
 # How long a backup provider is left alone after an error that will not fix itself.
 _BROKEN_S = 3600
@@ -168,6 +193,10 @@ def _routes() -> list[_Route]:
         if api_key:
             models = _names(_setting(models_name, default_models))
             routes += [_Route(base_url, api_key, m, False) for m in models]
+    enabled = _names(_setting("KEYLESS_PROVIDERS").lower())
+    for name, base_url, models in _KEYLESS_PROVIDERS:
+        if name in enabled:
+            routes += [_Route(base_url, "", m, False) for m in _names(models)]
     return routes
 
 
@@ -250,7 +279,11 @@ def llm_chat(
         try:
             response = requests.post(
                 f"{route.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {route.api_key}"},
+                headers=(
+                    {"Authorization": f"Bearer {route.api_key}"}
+                    if route.api_key
+                    else {}
+                ),
                 json=payload,
                 timeout=_timeout(),
             )

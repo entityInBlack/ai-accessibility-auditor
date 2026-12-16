@@ -26,6 +26,9 @@
 | **Z.AI (GLM Flash)** 📄 | GLM Flash model ফ্রি দামে; সীমা প্রকাশ করে না | পেজে বলা নেই | পেজে বলা নেই | বাধা উল্লেখ নেই | GLM model |
 | **NVIDIA build** 📄 | সংখ্যা প্রকাশ করে না (⚠️ প্রায় ৪০/মিনিট) | পেজে বলা নেই | পেজে বলা নেই | **না**, শুধু prototype/test 📄 | অনেক model |
 | **Ollama (নিজের PC)** 📄 | কোনো সীমা নেই | না | ডেটা বাইরে যায় না | হ্যাঁ, নিজের সার্ভারে | পুরো private ও অফলাইন |
+| **OVHcloud AI Endpoints** ✅ | কাগজে ২/মিনিট, **বাস্তবে খুব কম** (নিচে দেখুন) | **key-ই লাগে না** | ইউজার ডেটা সংরক্ষণ করে না বলে জানায় 📄 | বাধা উল্লেখ নেই | শুধু একবার-দুবার পরীক্ষার কাজে |
+| **Kilo Gateway** ✅ | IP প্রতি ২০০/ঘণ্টা | **key-ই লাগে না** | পেজে বলা নেই; কিছু ফ্রি model ডেটা সংগ্রহ চায় 📄 | বাধা উল্লেখ নেই | সাইনআপ ছাড়া অনেক model |
+| **Requesty** 📄 | সব ফ্রি model মিলিয়ে ২০/মিনিট, ২০০/দিন | পেজে বলা নেই | পেজে বলা নেই | বাধা উল্লেখ নেই | এক key-তে কয়েকটা বড় model |
 
 ### যেগুলো "ফ্রি" বলে শোনা যায়, কিন্তু এখন ধরবেন না
 
@@ -34,6 +37,8 @@
 | Mistral | ফ্রি মোডে API ব্যবহার নেই, request `402` দেয় 📄 |
 | Cerebras | ফ্রি tier নয়; পেমেন্ট কার্ড যোগ করলে $৫ এর ট্রায়াল, ৩০ দিনে শেষ 📄 |
 | Hugging Face | ফ্রি ইউজারের মাসিক credit "None" 📄 |
+| Ollama Cloud (অনলাইন) | $0 প্ল্যানে ফ্রি credit নেই, প্রতি request-এ পয়সা 📄 |
+| Anthropic, OpenAI, xAI, DeepSeek, Together, Perplexity, Chutes, Featherless | আগে টাকা দিতে হয় বা ফ্রি API নেই ⚠️ |
 | Cohere | ট্রায়াল key মাসে ১০০০ call, commercial/production-এ নিষেধ 📄 |
 | GitHub Models | ৩০ জুলাই ২০২৬ থেকে বন্ধ 📄 |
 
@@ -132,25 +137,145 @@ Base URL `https://integrate.api.nvidia.com/v1` · key: <https://build.nvidia.com
 ### Ollama (নিজের কম্পিউটারে) 📄
 Base URL `http://localhost:11434/v1` · key যে কোনো লেখা। সীমা নেই, তবে গতি আর model-এর আকার আপনার PC-র ওপর। Render-এর ফ্রি সার্ভারে (৫১২ MB) চলবে না।
 
+### OVHcloud AI Endpoints ✅ (key ছাড়া)
+Base URL `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1`
+
+`gpt-oss-120b` ও `gpt-oss-20b` এই দিনে key ছাড়া উত্তর দিয়েছে। `Qwen3.8-27B` তালিকায় আছে, পরীক্ষার সময় `429` দিয়েছে। পাবলিক তালিকায় আরও আছে `Meta-Llama-3_3-70B-Instruct`, `Mistral-Small-3.2-24B-Instruct-2506`, `gemma-4-26b-a4b`, `Qwen3.5-397B-A17B` 📄।
+
+**ভরসা করবেন না:** গাইডে মিনিটে ২টা লেখা থাকলেও, পরীক্ষায় প্রথম request সফল হওয়ার পর পরেরটায় `429` এসেছে, আর প্রায় **১৫ দিন** অপেক্ষা করতে বলেছে (`x-ratelimit-limit-year: 1`)।
+
+### Kilo Gateway ✅ (key ছাড়া)
+Base URL `https://api.kilo.ai/api/gateway`
+
+পরীক্ষায় `nvidia/nemotron-3.5-super-vl:free` ও `kilo-auto/free` উত্তর দিয়েছে, `z-ai/glm-5.3:free` তখন `429` দিয়েছে। `:free` model-গুলোর তালিকা অনেকটা OpenRouter-এর মতো। কোম্পানিটি Anaconda কিনে নিয়েছে বলে পেজে লেখা।
+
+### Requesty 📄
+Base URL `https://router.requesty.ai/v1` · key: <https://requesty.ai>
+
+ফ্রি: `google/gemma-4-31b-it`, `google/gemma-4-26b-a4b-it`, `nvidia/nemotron-3-super-120b-a12b`, `nvidia/nemotron-3-ultra-550b-a55b`, `mistral/leanstral-1-5`, `poolside/laguna-m.1` সহ আরও কয়েকটা। পেজে লেখা, ভবিষ্যতে দাম বসতে পারে।
+
 ---
 
-## ৩. দিনে মোট কতটা কাজ করা যাবে
+## ৩. বাকি সব provider (তালিকা থেকে পাওয়া)
+
+নিচের তথ্য কমিউনিটি তালিকা থেকে নেওয়া, আলাদাভাবে **যাচাই করা হয়নি** ⚠️। এগুলো প্রজেক্টে যুক্ত করা হয়নি।
+
+### ৩ক. শর্তসাপেক্ষ ফ্রি (পরিচিত প্রতিষ্ঠান)
+
+| Provider | ফ্রি যা পাওয়া যায় | বাধা |
+|---|---|---|
+| Cohere | মাসে ১০০০ call | commercial ব্যবহার নিষেধ 📄 |
+| Databricks Free Edition | দৈনিক কোটা | শুধু non-commercial 📄 |
+| Vercel AI Gateway | মাসিক ফ্রি credit (পরিমাণ পেজে নেই) 📄 | ডেটা না রাখার সুবিধা শুধু কেনা credit-এ |
+| Modal | মাসে $30 compute credit | নিজে model deploy করতে হয় |
+| ModelScope | দিনে ২০০০ পর্যন্ত | চীনা Alibaba অ্যাকাউন্ট ও পরিচয় যাচাই |
+| SiliconFlow | কিছু ফ্রি model | পরিচয় যাচাই (১৫ মে ২০২৬ থেকে) |
+| Pollinations | key ছাড়া দিনে ১০০ উত্তর, ৪৫ সেকেন্ড পরপর 📄 | আমার পরীক্ষায় `openai` alias `400` দিয়েছে |
+| OpenAI data-sharing | যোগ্য অ্যাকাউন্টে দৈনিক ফ্রি token | আগে টাকা ভরতে হয়, ডেটা শেয়ার করতে হয় |
+| AI Horde | স্বেচ্ছাসেবীদের কম্পিউটার, লাইনে অপেক্ষা | ধীর, অনিশ্চিত |
+| Puter | প্রতি ইউজার নিজের credit দেয় | ব্রাউজার অ্যাপের জন্য |
+
+### ৩খ. একবারের ট্রায়াল credit (শেষ হলে টাকা)
+
+AI21 ($১০), Alibaba Model Studio (model প্রতি ~১০ লাখ token, ৯০ দিন), Anyscale, AWS Bedrock ($২০০ পর্যন্ত), Azure ($২০০), Baidu, Baseten ($৩০), DeepInfra, Fireworks, Google Vertex ($৩০০), Hyperbolic, IBM watsonx, Jina (embedding), MiniMax, Moonshot/Kimi, Nebius, Novita, Oracle ($৩০০), Scaleway, Tencent Hunyuan, Upstage, Voyage (embedding), Volcano Engine।
+
+দীর্ঘমেয়াদি ফ্রি সিস্টেমে এগুলোর ওপর ভরসা করবেন না।
+
+### ৩গ. ছোট বা অপরিচিত সেবা ⚠️
+
+**সতর্কতা:** এদের অনেকের মালিক কে, ডেটা দিয়ে কী করে, আর কতদিন টিকবে তা জানা যায় না। আপনার prompt আর পেজের কনটেন্ট তাদের সার্ভারে যায়। **গোপন, গ্রাহকের বা কোম্পানির ডেটা পাঠাবেন না।**
+
+| সেবা | তালিকায় লেখা সীমা |
+|---|---|
+| AnyAPI | ২০/মিনিট, ২০০/দিন |
+| Api.Airforce | হালকা ব্যবহারের সীমা |
+| Aion Labs | ১৫/মিনিট, ২০K token/দিন |
+| AxForge | ৩০ দিনে ৩০ লাখ token (কার্ড লাগে) |
+| BlockRun | ১০/মিনিট, ১০০/ঘণ্টা, key ছাড়া |
+| CrowLLM | ৩১টা ফ্রি model, সীমা অজানা |
+| Gonka Broker | মাসে ~১০ লাখ token, ফোন যাচাই |
+| GrexLabs | "unlimited" দাবি |
+| Inpherio | দিনে ১০০ |
+| Kado | দিনে ১০০০, বিজ্ঞাপন-নির্ভর |
+| Malibu | দিনে ১০ লাখ token |
+| Merkium | ৩০/মিনিট |
+| Mixlayer | ১টা ফ্রি model |
+| Munito AI | দিনে ২০ লাখ+ token, ফোন যাচাই |
+| NovAI | ৫/মিনিট, ১০/দিন |
+| onomeo | ৫ ঘণ্টায় ৩০ |
+| OpenClaw | IP প্রতি দৈনিক ফ্রি পরিমাণ |
+| OpenTyphoon | ৫/সেকেন্ড; ডেটা সংগ্রহ করে |
+| Plugsky | দিনে ১০০ |
+| Runcrate | সাপ্তাহিক বরাদ্দ |
+| Synap | দিনে ১০ |
+| Token Harbor | ৬০/মিনিট |
+| UnoRouter | model প্রতি ~১/মিনিট |
+| Vaaya | দিনে ২ লাখ token |
+| Inola, FreeInference, aichat.fyi, cheapllm.shop | অস্পষ্ট বা পরিবর্তনশীল |
+| LLM7.io | key ছাড়া চলে; তালিকায় দামি পেইড model-ও দেখায়, উৎস অস্পষ্ট |
+
+---
+
+## ৪. দিনে মোট কতটা কাজ করা যাবে
 
 | উৎস | আনুমানিক ফ্রি request/দিন |
 |---|---|
 | Groq (৩টা model × ১০০) | ৩০০ |
 | OpenRouter | ৫০ |
 | SambaNova (২টা × ২০) | ৪০ |
+| Requesty | ২০০ |
+| OVHcloud, Kilo (key ছাড়া) | দৈনিক সীমা প্রকাশিত নয়, মিনিট/ঘণ্টার সীমা আছে |
 | Gemini, Cloudflare, Z.AI, NVIDIA | প্রকাশিত request সংখ্যা নেই, বাড়তি |
 
-তাই অন্তত **প্রায় ৩৯০ request/দিন**, সাথে বাকিগুলো যা দেয়। দুটো সীমাবদ্ধতা:
+তাই অন্তত **প্রায় ৫৯০ request/দিন**, সাথে বাকিগুলো যা দেয়। দুটো সীমাবদ্ধতা:
 
 1. **সুইচ করলে কোটা বাড়ে, একটা request বড় হয় না।** Groq-এ মিনিটে ৮K token। বড় ডকুমেন্ট টুকরো করে পাঠাতে হবে। Groq-এ দিনে প্রতি model ২০০K token-এর সীমাও আছে।
 2. **একই provider-এ একাধিক অ্যাকাউন্ট খুলে সীমা বাড়াবেন না।** সাধারণত এটা শর্তবিরোধী, অ্যাকাউন্ট বন্ধ হতে পারে।
 
 ---
 
-## ৪. অটো-সুইচ কীভাবে কাজ করে
+## ৫. পারফরম্যান্স টেস্ট (১৭ ডিসেম্বর ২০২৬)
+
+৬টা ছোট কাজ: aria-label, ছবির alt text, কোডের bug ঠিক করা, সহজ হিসাব, বিভ্রান্তিকর অঙ্ক, আর বাংলা প্রশ্ন। প্রতিটা উত্তর JSON হিসেবে চাওয়া হয়েছে ও স্বয়ংক্রিয়ভাবে মিলিয়ে দেখা হয়েছে।
+
+| ক্রম | Model | কোথায় | সঠিক | গড়পড়তা সময় (median) |
+|---|---|---|---|---|
+| ১ | `qwen/qwen3.8-27b` | Groq | ৬/৬ | ০.৩৩ সে. |
+| ২ | `openai/gpt-oss-20b` | Groq | ৬/৬ | ০.৫৮ সে. |
+| ৩ | `upstage/solar-mini-4-5-free` | Kilo (key ছাড়া) | ৬/৬ | ১.০৬ সে. |
+| ৪ | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | Kilo | ৬/৬ | ১.৮৮ সে. |
+| ৫ | `kilo-auto/free` | Kilo | ৬/৬ | ২.৭০ সে. |
+| ৬ | `nvidia/nemotron-3.5-super-vl:free` | Kilo | ৬/৬ | ৩.২৮ সে. |
+| ৭ | `openrouter/free` | Kilo | ৬/৬ | ৩.৩৯ সে. |
+| ৮ | `nvidia/nemotron-3.5-lightning:free` | Kilo | ৬/৬ | ৪.৩৫ সে. |
+| ৯ | `nvidia/nemotron-3-ultra-550b-a55b:free` | Kilo | ৬/৬ | ৪.৬৫ সে. |
+| ১০ | `z-ai/glm-5.3:free` | Kilo | ৬/৬ | ৫.০৭ সে. |
+| ১১ | `recursive/flint-v1.1:free` | Kilo | ৬/৬ | ৩১.৬৯ সে. (খুব ধীর) |
+| ১২ | `allam-2-7b` | Groq | ৩/৬ | ০.২৪ সে. |
+
+**পুরো পরীক্ষা করা যায়নি:**
+- `openai/gpt-oss-120b` (Groq): দৈনিক কোটা শেষ, ১টা উত্তর দিয়েছে (সঠিক)।
+- OVHcloud (key ছাড়া): ৬টা model-এর কোনোটা ১টার বেশি উত্তর দেয়নি, বাকিটা `429`। বাস্তবে ব্যবহারযোগ্য নয়।
+- Gemini, OpenRouter, SambaNova, Z.AI, NVIDIA, Requesty: **key নেই, তাই পরীক্ষা হয়নি**। Cloudflare টেস্ট স্ক্রিপ্টে নেই।
+
+**কোনটা ব্যবহার করা ভালো (এই ফল অনুযায়ী):**
+- দ্রুত ও নির্ভুল: Groq-এর `qwen3.8-27b` আর `gpt-oss-20b`।
+- সাইনআপ ছাড়া: Kilo-র `solar-mini-4-5-free`, তারপর `nemotron-3-nano-omni`।
+- এড়িয়ে চলুন: হিসাব বা বাংলার কাজে `allam-2-7b`; সময় জরুরি হলে `flint`।
+
+**সীমাবদ্ধতা:** কাজগুলো সহজ, প্রায় সবাই ৬/৬ পেয়েছে। এতে গতি আর "চলে কি না" বোঝা যায়, কোন model বেশি বুদ্ধিমান তা নয়। এক সময়ে, এক জায়গা থেকে, প্রতি কাজে একবার করে মাপা। বড় কাজের আগে নিজের আসল কাজ দিয়ে পরীক্ষা করুন।
+
+**আবার চালাতে** (নতুন key যোগের পর):
+
+```powershell
+python tools/benchmark_free_models.py
+```
+
+স্ক্রিপ্ট: [tools/benchmark_free_models.py](tools/benchmark_free_models.py)। `requests` লাগে, অন্য প্রজেক্টেও কপি করে নেওয়া যায়।
+
+---
+
+## ৬. অটো-সুইচ কীভাবে কাজ করে
 
 ```mermaid
 flowchart TD
@@ -175,7 +300,7 @@ flowchart TD
 
 ---
 
-## ৫. অন্য প্রজেক্টে লাগানোর পদ্ধতি (Python)
+## ৭. অন্য প্রজেক্টে লাগানোর পদ্ধতি (Python)
 
 **ধাপ ১:** নিচের কোডটা `free_llm.py` নামে সেভ করুন। শুধু `requests` লাগে (`pip install requests`)।
 
@@ -207,6 +332,12 @@ PROVIDERS = [
     # NVIDIA allows prototyping and testing only, not production.
     ("NVIDIA_API_KEY", "https://integrate.api.nvidia.com/v1",
      ["z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-lightning-30b-a3b"]),
+    ("REQUESTY_API_KEY", "https://router.requesty.ai/v1",
+     ["google/gemma-4-31b-it", "nvidia/nemotron-3-super-120b-a12b"]),
+    # No key needed (None). Your prompts still go to them: delete if unwanted.
+    (None, "https://api.kilo.ai/api/gateway",
+     ["upstage/solar-mini-4-5-free",
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "kilo-auto/free"]),
 ]
 
 log = logging.getLogger("free_llm")
@@ -223,8 +354,8 @@ class AllModelsUnavailable(Exception):
 
 def _routes():
     for key_name, base_url, models in PROVIDERS:
-        key = os.environ.get(key_name)
-        if not key:
+        key = os.environ.get(key_name) if key_name else ""
+        if key_name and not key:
             continue
         if "{CLOUDFLARE_ACCOUNT_ID}" in base_url:
             account = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
@@ -264,7 +395,7 @@ def chat(messages: list, json_mode: bool = False, timeout: int = 60):
         try:
             response = requests.post(
                 f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {key}"},
+                headers={"Authorization": f"Bearer {key}"} if key else {},
                 json=body,
                 timeout=timeout,
             )
@@ -298,6 +429,7 @@ CLOUDFLARE_API_TOKEN=
 SAMBANOVA_API_KEY=
 ZAI_API_KEY=
 NVIDIA_API_KEY=
+REQUESTY_API_KEY=
 ```
 
 **ধাপ ৩:** ব্যবহার করুন।
@@ -321,17 +453,18 @@ except AllModelsUnavailable as e:
 সব provider OpenAI-এর মতো `POST {base_url}/chat/completions` নেয়। তাই একই যুক্তি: model-এর তালিকা, ব্যর্থ হলে বিশ্রামের সময় একটা map-এ রাখা, আর loop করে পরেরটায় যাওয়া।
 
 ### AI agent দিয়ে লাগাতে চাইলে
-এই ফাইলটা দিয়ে বলুন: "এই গাইডের ৫ নম্বর অংশ অনুযায়ী আমার প্রজেক্টে অটো-সুইচ AI client যোগ করো, আর নকল 429 দিয়ে টেস্ট লেখো।"
+এই ফাইলটা দিয়ে বলুন: "এই গাইডের ৭ নম্বর অংশ অনুযায়ী আমার প্রজেক্টে অটো-সুইচ AI client যোগ করো, আর নকল 429 দিয়ে টেস্ট লেখো।"
 
 ---
 
-## ৬. এই প্রজেক্টে (AccessPilot) কীভাবে চালু করবেন
+## ৮. এই প্রজেক্টে (AccessPilot) কীভাবে চালু করবেন
 
 অটো-সুইচ [app/fixer/llm.py](app/fixer/llm.py)-তে আগে থেকেই আছে। ক্রম:
 
 1. `LLM_MODEL` (প্রধান model)
 2. `LLM_FALLBACK_MODELS` (Groq হলে ডিফল্টে `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`)
-3. Gemini → OpenRouter → Cloudflare → SambaNova → Z.AI → NVIDIA, **যেটার key দেওয়া আছে শুধু সেটা**
+3. Gemini → OpenRouter → Cloudflare → SambaNova → Z.AI → NVIDIA → Requesty, **যেটার key দেওয়া আছে শুধু সেটা**
+4. সবশেষে key-ছাড়া সেবা, **শুধু `KEYLESS_PROVIDERS=kilo` দিলে**। সাইনআপ ছাড়াই বাড়তি কোটা পাওয়ার সবচেয়ে সহজ উপায় এটা। (`ovh`-ও দেওয়া যায়, তবে পরীক্ষায় কাজে আসেনি।)
 
 নতুন provider চালু করতে শুধু key যোগ করুন:
 - **লোকালে:** `.env` ফাইলে
@@ -345,6 +478,8 @@ except AllModelsUnavailable as e:
 | `SAMBANOVA_API_KEY` | SambaNova |
 | `ZAI_API_KEY` | Z.AI |
 | `NVIDIA_API_KEY` | NVIDIA |
+| `REQUESTY_API_KEY` | Requesty |
+| `KEYLESS_PROVIDERS` = `kilo` | Kilo (key লাগে না) |
 
 model তালিকা বদলাতে `GEMINI_MODELS`, `OPENROUTER_MODELS` ইত্যাদি (কমা দিয়ে)।
 
@@ -354,6 +489,10 @@ model তালিকা বদলাতে `GEMINI_MODELS`, `OPENROUTER_MODELS`
 
 ---
 
+## খোঁজার পরিধি
+
+৮০টিরও বেশি নাম দেখা হয়েছে, চারটা কমিউনিটি তালিকা থেকে: [mnfst](https://github.com/mnfst/awesome-free-llm-apis), [amardeeplakshkar](https://github.com/amardeeplakshkar/awesome-free-llm-apis), [plugsky](https://plugsky.com/free-llm-api), [klymentiev](https://klymentiev.com/blog/free-llm-api)। তালিকাগুলো নিজেদের মধ্যেও অনেক জায়গায় ভিন্ন কথা বলে (যেমন Groq-এর সীমা; এই অ্যাকাউন্টে API নিজে দিনে ১০০ দেখিয়েছে)। এরপরও কিছু নতুন সেবা বাদ থাকতে পারে।
+
 ## সূত্র
 
 - Groq: [সীমা](https://console.groq.com/docs/rate-limits), [ডেটা নীতি](https://console.groq.com/docs/your-data)
@@ -361,5 +500,6 @@ model তালিকা বদলাতে `GEMINI_MODELS`, `OPENROUTER_MODELS`
 - OpenRouter: [সীমা](https://openrouter.ai/docs/api-reference/limits), [privacy](https://openrouter.ai/docs/features/privacy-and-logging), [model তালিকা](https://openrouter.ai/api/v1/models)
 - Cloudflare: [দাম](https://developers.cloudflare.com/workers-ai/platform/pricing/), [OpenAI compatibility](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
 - [SambaNova সীমা](https://docs.sambanova.ai/docs/en/models/rate-limits) · [Z.AI দাম](https://docs.z.ai/guides/overview/pricing) · [NVIDIA FAQ](https://docs.api.nvidia.com/nim/docs/product) · [Ollama](https://docs.ollama.com/openai)
+- [OVHcloud গাইড](https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started) · [Kilo authentication](https://kilo.ai/docs/gateway/authentication) · [Kilo সীমা](https://kilo.ai/docs/gateway/usage-and-billing) · [Requesty ফ্রি model](https://docs.requesty.ai/features/free-models) · [Ollama দাম](https://ollama.com/pricing)
 - বাদ দেওয়াগুলো: [Mistral](https://docs.mistral.ai/deployment/ai-studio/tier/) · [Cerebras](https://inference-docs.cerebras.ai/support/rate-limits) · [Hugging Face](https://huggingface.co/docs/inference-providers/pricing) · [Cohere](https://docs.cohere.com/docs/rate-limits) · [GitHub Models](https://github.blog/changelog/2026-07-01-github-models-is-being-fully-retired-on-july-30-2026/)
 - ⚠️ চিহ্নিত Gemini সংখ্যা থার্ড-পার্টি থেকে: [infro.io](https://infro.io/blog/gemini-api-rate-limits-and-free-tier-by-model-read-26-nov-2026)

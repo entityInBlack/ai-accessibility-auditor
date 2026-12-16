@@ -62,6 +62,9 @@ def _isolate_config(case, env=None):
         "ZAI_MODELS",
         "NVIDIA_API_KEY",
         "NVIDIA_MODELS",
+        "REQUESTY_API_KEY",
+        "REQUESTY_MODELS",
+        "KEYLESS_PROVIDERS",
     ):
         if name not in (env or {}):
             os.environ.pop(name, None)
@@ -235,6 +238,16 @@ class LLMProviderTests(unittest.TestCase):
         os.environ["CLOUDFLARE_ACCOUNT_ID"] = "abc"
         urls = {r.base_url for r in llm._routes()}
         self.assertIn("https://api.cloudflare.com/client/v4/accounts/abc/ai/v1", urls)
+
+    def test_keyless_services_are_opt_in_and_send_no_key(self):
+        self.assertNotIn("ovh", str(llm._routes()))
+        os.environ["KEYLESS_PROVIDERS"] = "ovh"
+        for name in ("LLM_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
+            os.environ.pop(name)
+        with mock.patch("requests.post", return_value=_resp(200, OK_BODY)) as post:
+            llm.llm_chat("p")
+        self.assertEqual(post.call_args.kwargs["headers"], {})
+        self.assertIn("ovh.net", post.call_args.args[0])
 
     def test_code_fenced_json_is_accepted(self):
         with mock.patch.object(llm, "llm_chat", return_value='```json\n{"a": 1}\n```'):
