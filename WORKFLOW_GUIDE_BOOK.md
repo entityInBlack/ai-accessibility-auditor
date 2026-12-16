@@ -232,7 +232,7 @@ Remove-Item Env:LLM_API_KEY
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
-✅ `63 passed`
+✅ `70 passed`
 
 ```powershell
 .\venv\Scripts\python.exe -m ruff check .

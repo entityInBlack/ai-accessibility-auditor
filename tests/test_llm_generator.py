@@ -49,6 +49,19 @@ def _isolate_config(case, env=None):
         "LLM_MODEL",
         "LLM_TIMEOUT",
         "LLM_FALLBACK_MODELS",
+        "GEMINI_API_KEY",
+        "GEMINI_MODELS",
+        "OPENROUTER_API_KEY",
+        "OPENROUTER_MODELS",
+        "CLOUDFLARE_API_TOKEN",
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_MODELS",
+        "SAMBANOVA_API_KEY",
+        "SAMBANOVA_MODELS",
+        "ZAI_API_KEY",
+        "ZAI_MODELS",
+        "NVIDIA_API_KEY",
+        "NVIDIA_MODELS",
     ):
         if name not in (env or {}):
             os.environ.pop(name, None)
@@ -131,7 +144,7 @@ class LLMFallbackTests(unittest.TestCase):
                 llm.llm_chat("p")
             with self.assertRaises(llm.LLMQuotaExceeded):
                 llm.llm_chat("p")
-        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_count, 3)
         self.sleep.assert_not_called()
 
     def test_short_limit_on_every_model_is_bounded(self):
@@ -141,7 +154,7 @@ class LLMFallbackTests(unittest.TestCase):
             self.assertRaises(llm.LLMQuotaExceeded),
         ):
             llm.llm_chat("p")
-        self.assertEqual(post.call_count, 4)
+        self.assertEqual(post.call_count, 5)
 
     def test_fallbacks_can_be_turned_off(self):
         os.environ["LLM_FALLBACK_MODELS"] = "none"
@@ -158,6 +171,74 @@ class LLMFallbackTests(unittest.TestCase):
             result = generator.generate_attribute_fix(CTX, "aria-label")
         self.assertTrue(result.fix_generation_failed)
         self.assertEqual(result.failure_reason, "used up")
+
+
+class LLMProviderTests(unittest.TestCase):
+    """A second company takes over when the first one is used up."""
+
+    def setUp(self):
+        _isolate_config(
+            self,
+            {
+                "LLM_API_KEY": "groq-key",
+                "LLM_FALLBACK_MODELS": "none",
+                "GEMINI_API_KEY": "gemini-key",
+                "GEMINI_MODELS": "g1",
+                "OPENROUTER_API_KEY": "router-key",
+                "OPENROUTER_MODELS": "r1",
+            },
+        )
+        sleeper = mock.patch.object(llm.time, "sleep")
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    def _run(self, answers):
+        calls = []
+
+        def post(url, headers, json, timeout):
+            calls.append((url.split("/")[2], headers["Authorization"], json["model"]))
+            return answers.pop(0)
+
+        with mock.patch("requests.post", side_effect=post):
+            text = llm.llm_chat("p")
+        return text, calls
+
+    def test_next_company_gets_its_own_key(self):
+        limited = _resp(429, headers={"Retry-After": "900"})
+        _, calls = self._run([limited, _resp(200, OK_BODY)])
+        self.assertEqual(calls[1][0], "generativelanguage.googleapis.com")
+        self.assertEqual(calls[1][1:], ("Bearer gemini-key", "g1"))
+
+    def test_a_broken_backup_is_skipped_not_fatal(self):
+        limited = _resp(429, headers={"Retry-After": "900"})
+        _, calls = self._run([limited, _resp(401), _resp(200, OK_BODY)])
+        self.assertEqual([c[2] for c in calls], ["openai/gpt-oss-20b", "g1", "r1"])
+
+    def test_a_removed_fallback_model_is_skipped(self):
+        os.environ["LLM_FALLBACK_MODELS"] = "gone"
+        limited = _resp(429, headers={"Retry-After": "900"})
+        _, calls = self._run([limited, _resp(404), _resp(200, OK_BODY)])
+        self.assertEqual(calls[2][2], "g1")
+
+    def test_a_bad_main_key_is_still_reported(self):
+        with self.assertRaises(llm.LLMUnavailable):
+            self._run([_resp(401)])
+
+    def test_a_backup_works_without_a_main_key(self):
+        os.environ.pop("LLM_API_KEY")
+        _, calls = self._run([_resp(200, OK_BODY)])
+        self.assertEqual(calls[0][2], "g1")
+
+    def test_cloudflare_needs_both_token_and_account(self):
+        os.environ["CLOUDFLARE_API_TOKEN"] = "t"
+        self.assertNotIn("cloudflare", str(llm._routes()))
+        os.environ["CLOUDFLARE_ACCOUNT_ID"] = "abc"
+        urls = {r.base_url for r in llm._routes()}
+        self.assertIn("https://api.cloudflare.com/client/v4/accounts/abc/ai/v1", urls)
+
+    def test_code_fenced_json_is_accepted(self):
+        with mock.patch.object(llm, "llm_chat", return_value='```json\n{"a": 1}\n```'):
+            self.assertEqual(llm.llm_json("p", {}), {"a": 1})
 
 
 class LLMConfigTests(unittest.TestCase):

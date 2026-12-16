@@ -3,6 +3,7 @@ import logging
 import os
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import requests
 from dotenv import dotenv_values, load_dotenv
@@ -20,7 +21,53 @@ _DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
 _DEFAULT_MODEL = "openai/gpt-oss-20b"
 _DEFAULT_TIMEOUT = 60
 # Groq counts its limits per model, so another model still works when one is used up.
-_GROQ_FALLBACK_MODELS = "openai/gpt-oss-120b,openai/gpt-oss-20b"
+_GROQ_FALLBACK_MODELS = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
+# Other companies, used only when their key is set, in this order:
+# (key setting, models setting, base URL, default models)
+# Limits and terms for each are in ALL_FREE_AI_MODEL_INTEGRATION.md.
+_EXTRA_PROVIDERS = (
+    (
+        "GEMINI_API_KEY",
+        "GEMINI_MODELS",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "gemini-3.8-flash,gemini-3.6-flash,gemini-4-hydrogen",
+    ),
+    (
+        "OPENROUTER_API_KEY",
+        "OPENROUTER_MODELS",
+        "https://openrouter.ai/api/v1",
+        (
+            "z-ai/glm-5.3:free,google/gemma-4-31b-it:free,"
+            "nvidia/nemotron-3.5-super-vl:free"
+        ),
+    ),
+    (  # also needs CLOUDFLARE_ACCOUNT_ID
+        "CLOUDFLARE_API_TOKEN",
+        "CLOUDFLARE_MODELS",
+        "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+        "@cf/openai/gpt-oss-120b,@cf/openai/gpt-oss-20b,@cf/qwen/qwen3.8-27b",
+    ),
+    (
+        "SAMBANOVA_API_KEY",
+        "SAMBANOVA_MODELS",
+        "https://api.sambanova.ai/v1",
+        "gpt-oss-120b,gemma-4-31B-it",
+    ),
+    (
+        "ZAI_API_KEY",
+        "ZAI_MODELS",
+        "https://api.z.ai/api/paas/v4",
+        "glm-4.7-flash,glm-4.5-flash",
+    ),
+    (  # NVIDIA allows prototyping and testing only, not production
+        "NVIDIA_API_KEY",
+        "NVIDIA_MODELS",
+        "https://integrate.api.nvidia.com/v1",
+        "z-ai/glm-5.3-flash,nvidia/nemotron-3.5-lightning-30b-a3b",
+    ),
+)
+# How long a backup provider is left alone after an error that will not fix itself.
+_BROKEN_S = 3600
 
 LLM_MAX_ATTEMPTS = 3
 _RETRY_STATUSES = {429, 500, 502, 503, 504}
@@ -49,7 +96,14 @@ class LLMUnavailable(LLMError):
 
 
 class LLMQuotaExceeded(LLMError):
-    """Every configured model is rate limited."""
+    """Every configured model is rate limited or failing."""
+
+
+class _Route(NamedTuple):
+    base_url: str
+    api_key: str
+    model: str
+    primary: bool  # the main model: LLM_MODEL with LLM_API_KEY
 
 
 def _setting(name: str, default: str = "") -> str:
@@ -83,33 +137,69 @@ def _timeout() -> int:
         return _DEFAULT_TIMEOUT
 
 
+def _names(text: str) -> list[str]:
+    return [name.strip() for name in text.split(",") if name.strip()]
+
+
 def _models(base_url: str) -> list[str]:
     """The main model first, then the ones to switch to when it is rate limited."""
     default = _GROQ_FALLBACK_MODELS if base_url == _DEFAULT_BASE_URL else ""
     fallbacks = _setting("LLM_FALLBACK_MODELS", default)
     if fallbacks.strip().lower() == "none":
         fallbacks = ""
-    names = [_model()] + [name.strip() for name in fallbacks.split(",")]
-    return list(dict.fromkeys(name for name in names if name))
+    return list(dict.fromkeys([_model(), *_names(fallbacks)]))
 
 
-def _cool_down(base_url: str, model: str, response: requests.Response) -> None:
-    try:
-        wait = float(response.headers.get("Retry-After", ""))
-    except ValueError:
-        wait = _MAX_BACKOFF_S
-    _cooling_until[(base_url, model)] = time.monotonic() + max(wait, 0.0)
-    logger.warning("Model %s is rate limited for %.0fs", model, wait)
+def _routes() -> list[_Route]:
+    """Every (provider, model) pair that has a key, in the order to try them."""
+    routes = []
+    if _api_key():
+        base_url = _base_url()
+        routes = [
+            _Route(base_url, _api_key(), m, i == 0)
+            for i, m in enumerate(_models(base_url))
+        ]
+    for key_name, models_name, base_url, default_models in _EXTRA_PROVIDERS:
+        api_key = _setting(key_name)
+        if "{account_id}" in base_url:
+            account_id = _setting("CLOUDFLARE_ACCOUNT_ID")
+            base_url = base_url.format(account_id=account_id)
+            api_key = api_key if account_id else ""
+        if api_key:
+            models = _names(_setting(models_name, default_models))
+            routes += [_Route(base_url, api_key, m, False) for m in models]
+    return routes
 
 
-def _pick_model(base_url: str, models: list[str]) -> str:
-    """Return the first model that is not rate limited, waiting briefly if all are."""
+def _cool_down(route: _Route, response: requests.Response | None) -> None:
+    status = 0 if response is None else response.status_code
+    if status == 429:
+        try:
+            wait = float(response.headers.get("Retry-After", ""))
+        except ValueError:
+            wait = _MAX_BACKOFF_S
+    elif status in (401, 402, 403, 404):  # bad key or removed model
+        wait = _BROKEN_S
+    else:  # unreachable, server error, or a request it could not handle
+        wait = _WORTH_WAITING_S
+    _cooling_until[(route.base_url, route.model)] = time.monotonic() + max(wait, 0.0)
+    logger.warning(
+        "Model %s set aside for %.0fs (status %s)", route.model, wait, status
+    )
+
+
+def _ready_at(route: _Route) -> float:
+    return _cooling_until.get((route.base_url, route.model), 0.0)
+
+
+def _pick_route(routes: list[_Route]) -> _Route:
+    """Return the first usable route, waiting briefly if none is usable yet."""
     now = time.monotonic()
-    for model in models:
-        if _cooling_until.get((base_url, model), 0.0) <= now:
-            return model
-    soonest = min(models, key=lambda m: _cooling_until[(base_url, m)])
-    wait = _cooling_until[(base_url, soonest)] - now
+    for route in routes:
+        if _ready_at(route) <= now:
+            return route
+    soonest = min(routes, key=_ready_at)
+    wait = _ready_at(soonest) - now
     if wait > _WORTH_WAITING_S:
         raise LLMQuotaExceeded(QUOTA_MESSAGE)
     time.sleep(min(wait, _MAX_BACKOFF_S))
@@ -127,14 +217,13 @@ def _backoff_seconds(response: requests.Response, attempt: int) -> float:
 def llm_chat(
     prompt: str, schema: dict | None = None, images: list[str] | None = None
 ) -> str:
-    api_key = _api_key()
-    if not api_key:
+    routes = _routes()
+    if not routes:
         raise LLMUnavailable(
             "LLM_API_KEY is not set. Get a free key from your provider "
             "(default: https://console.groq.com/keys) and add it to .env"
         )
 
-    base_url = _base_url()
     content: str | list[dict] = prompt
     if images:
         content = [{"type": "text", "text": prompt}]
@@ -153,49 +242,60 @@ def llm_chat(
     if schema is not None:
         payload["response_format"] = {"type": "json_object"}
 
-    models = _models(base_url)
     attempt = 1
-    rate_limited = 0
+    set_aside = 0
     while True:
-        model = _pick_model(base_url, models)
-        payload["model"] = model
+        route = _pick_route(routes)
+        payload["model"] = route.model
         try:
             response = requests.post(
-                f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}"},
+                f"{route.base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {route.api_key}"},
                 json=payload,
                 timeout=_timeout(),
             )
-            if response.status_code in (401, 403):
+        except requests.exceptions.RequestException as e:
+            if route.primary:
+                if isinstance(e, requests.exceptions.ConnectionError):
+                    raise LLMUnavailable(f"Can't reach {route.base_url}: {e}") from e
+                raise LLMError(f"LLM request failed: {e}") from e
+            response = None
+
+        status = 0 if response is None else response.status_code
+        if 200 <= status < 300:
+            break
+        # A problem with the main model is reported; only a rate limit moves
+        # on. A backup model that fails for any reason is skipped.
+        if route.primary and status != 429:
+            if status in (401, 403):
                 raise LLMUnavailable(
-                    f"Provider rejected the API key ({response.status_code}). "
+                    f"Provider rejected the API key ({status}). "
                     "Check LLM_API_KEY in .env."
                 )
-            if response.status_code == 429:
-                _cool_down(base_url, model, response)
-                rate_limited += 1
-                if rate_limited >= len(models) + LLM_MAX_ATTEMPTS - 1:
-                    raise LLMQuotaExceeded(QUOTA_MESSAGE)
-                continue
-            if response.status_code in _RETRY_STATUSES and attempt < LLM_MAX_ATTEMPTS:
+            if status in _RETRY_STATUSES and attempt < LLM_MAX_ATTEMPTS:
                 time.sleep(_backoff_seconds(response, attempt))
                 attempt += 1
                 continue
-            response.raise_for_status()
-            break
-        except requests.exceptions.ConnectionError as e:
-            raise LLMUnavailable(f"Can't reach {base_url}: {e}") from e
-        except requests.exceptions.RequestException as e:
-            raise LLMError(f"LLM request failed: {e}") from e
+            raise LLMError(f"LLM request failed: HTTP {status}")
+
+        _cool_down(route, response)
+        set_aside += 1
+        if set_aside >= len(routes) + LLM_MAX_ATTEMPTS - 1:
+            raise LLMQuotaExceeded(QUOTA_MESSAGE)
 
     try:
-        return response.json()["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError) as e:
+        text = response.json()["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError) as e:
         raise LLMError(f"Unexpected response shape: {e}") from e
+    if not isinstance(text, str):
+        raise LLMError("Unexpected response shape: no text content")
+    return text
 
 
 def llm_json(prompt: str, schema: dict, images: list[str] | None = None) -> dict:
-    raw = llm_chat(prompt, schema, images)
+    raw = llm_chat(prompt, schema, images).strip()
+    if raw.startswith("```"):  # some models wrap the JSON in a code fence
+        raw = raw.partition("\n")[2].rpartition("```")[0]
     try:
         return json.loads(raw)
     except json.JSONDecodeError as e:
