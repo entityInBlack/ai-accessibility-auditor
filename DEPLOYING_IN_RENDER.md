@@ -1,22 +1,24 @@
 # Render-এ AccessPilot ডিপ্লয়
 
-## বর্তমান অবস্থা
+## বর্তমান অবস্থা (১৭ ডিসেম্বর ২০২৬)
+
+**লাইভ লিংক:** https://ai-accessibility-auditor-c1uu.onrender.com
 
 | ধাপ | অবস্থা |
 |---|---|
-| কোড commit | ✅ হয়েছে |
-| নিজের private GitHub রিপোতে push | ✅ হয়েছে |
-| Render-এ sign-in | ⬜ বাকি |
-| Web Service তৈরি ও ডিপ্লয় | ⬜ বাকি |
-| লাইভ অ্যাপ যাচাই | ⬜ বাকি |
+| কোড commit | ✅ |
+| নিজের private GitHub রিপোতে push | ✅ |
+| Render-এ sign-in ও GitHub সংযোগ | ✅ |
+| Web Service তৈরি ও ডিপ্লয় (Free) | ✅ প্রথম বিল্ড প্রায় ২ মিনিট |
+| লাইভ অ্যাপ যাচাই | ✅ নিচে ফলাফল |
 
 রিপো: https://github.com/entityInBlack/ai-accessibility-auditor (private, branch `main`)
 
 ---
 
-## ধাপ ১: কোড GitHub-এ তোলা (করা হয়ে গেছে)
+## ধাপ ১: কোড GitHub-এ তোলা
 
-কোডটা প্রথমে টিমমেটের রিপো থেকে নেওয়া। তাই লোকালে দুটো রিমোট রাখা হয়েছে:
+কোডটা প্রথমে টিমমেটের রিপো থেকে নেওয়া। তাই লোকালে দুটো রিমোট:
 
 | রিমোট | কার | কাজ |
 |---|---|---|
@@ -25,48 +27,51 @@
 
 `.env` (API key) Git-এ যায় না।
 
-## ধাপ ২: Render-এ sign-in
+## ধাপ ২: Render-এ sign-in ও GitHub সংযোগ
 
-1. https://dashboard.render.com খুলুন।
-2. **GitHub** বাটন দিয়ে sign-in করুন (অ্যাকাউন্ট না থাকলে এখানেই তৈরি হবে)।
-3. ফ্রি প্ল্যানে card দেওয়ার দরকার হওয়ার কথা না। card চাইলে থামুন।
+1. https://dashboard.render.com এ Google (Gmail) দিয়ে sign-in করা হয়েছে। ফ্রি প্ল্যানে card লাগেনি।
+2. **New → Web Service → Git Provider → GitHub** চাপলে অনুমতির popup আসে।
+3. অনুমতিতে **Only select repositories** বেছে শুধু `ai-accessibility-auditor` দিতে হয়।
 
 ## ধাপ ৩: Web Service তৈরি
 
-1. **New → Web Service**
-2. **Git Provider** থেকে GitHub সংযোগ দিন। অনুমতি দেওয়ার সময় **Only select repositories** বেছে শুধু `ai-accessibility-auditor` দিন।
-3. রিপোটা বেছে নিন, তারপর এভাবে পূরণ করুন:
-
 | ঘর | মান |
 |---|---|
-| Name | `accesspilot` (নেওয়া থাকলে অন্য নাম) |
-| Language | `Docker` |
+| Name | `ai-accessibility-auditor` |
+| Language | `Docker` (নিজে থেকে ধরেছে) |
 | Branch | `main` |
-| Region | `Singapore` (ঢাকার কাছে) |
-| Instance Type | **Free** |
+| Region | `Singapore` |
+| Compute | **Free ($0)**। সাবধান: ডিফল্টে $7-এর প্ল্যান বাছা থাকে |
+| Health Check Path | `/health` |
 
-4. **Environment Variables**:
+**Environment Variables:**
 
 | Key | Value |
 |---|---|
-| `LLM_API_KEY` | আপনার Groq key (নিজে paste করবেন) |
-| `LLM_MODEL` | `openai/gpt-oss-120b` |
 | `PORT` | `8000` |
+| `LLM_MODEL` | `openai/gpt-oss-120b` |
+| `LLM_API_KEY` | Groq key (নিজে paste করতে হয়, `gsk_` দিয়ে শুরু) |
 
-ঐচ্ছিক: `SANITY_CHECK` = `0` দিলে AI কল অর্ধেক হয়, কোটা বাঁচে।
+তারপর **Deploy web service**।
 
-5. **Advanced → Health Check Path**: `/health`
-6. **Deploy Web Service** চাপুন। প্রথম বিল্ডে কয়েক মিনিট লাগবে।
+## ধাপ ৪: লাইভ যাচাইয়ের ফলাফল
 
-## ধাপ ৪: যাচাই
+| পরীক্ষা | ফল |
+|---|---|
+| `/health`, UI, `/docs` | ✅ 200 |
+| `ftp://`, খালি বডি, অচেনা host | ✅ 422 |
+| `127.0.0.1`, `10.0.0.1`, `169.254.169.254` | ✅ 422 (আটকেছে) |
+| `https://example.com` স্ক্যান | ✅ প্রায় ৯ সেকেন্ড, ৯টা (সবই manual review) |
+| W3C demo পেজ স্ক্যান | ✅ শেষ হয়েছে, মাঝপথে সংযোগ কাটেনি। ৬৭টার ১৩টা প্রসেস, ২টা verified, ১১টা Fix failed |
+| Severity ও status ফিল্টার, Theme | ✅ |
 
-`https://<আপনার-নাম>.onrender.com` এ:
+**১১টা Fix failed কেন:** Groq ফ্রি key-তে `openai/gpt-oss-120b` এর সীমা **দিনে ১০০ request**, আর পরীক্ষার সময় সেটা শেষ ছিল। প্রতি AI ফিক্সে ২টা request লাগে, অর্থাৎ দিনে প্রায় ৫০টা ফিক্স। সীমা ধীরে ধীরে ফেরে (প্রায় ১৪ মিনিটে ১টা)।
 
-1. `/health` খুললে `{"status":"ok"}`
-2. হোম পেজে UI দেখা যায়
-3. `https://example.com` স্ক্যান করলে রিপোর্ট আসে
-4. `http://127.0.0.1` দিলে "That URL can't be scanned"
-5. `https://www.w3.org/WAI/demos/bad/before/home.html` স্ক্যান করুন। এটা ৪–৫ মিনিটের স্ক্যান; মাঝপথে সংযোগ কেটে যায় কিনা দেখুন।
+**কোটা বাড়ানোর ফ্রি উপায়** (Render → **Environment** এ বদল):
+- `LLM_MODEL` = `openai/gpt-oss-20b`: এর আলাদা দিনে ১০০ request আছে। model ছোট, তাই ফিক্সের মান কিছুটা কম হতে পারে।
+- `SANITY_CHECK` = `0`: প্রতি ফিক্সে ১টা request লাগে, তবে AI-এর self-check বাদ যায়।
+
+**যাচাই হয়নি:** লাইভে redirect সুরক্ষা আর একসাথে অনেক স্ক্যানের সীমা (429)। Copy ও Download বাটন লাইভে আলাদা করে পরীক্ষা হয়নি, লোকালে হয়েছে।
 
 ---
 
@@ -86,7 +91,7 @@ git commit -m "কী বদলালেন"
 git push
 ```
 
-Auto-Deploy চালু থাকলে (ডিফল্ট) push করলেই Render নতুন করে ডিপ্লয় করে।
+push করলেই Render নতুন করে ডিপ্লয় করে (Auto-Deploy)। শুধু ডকুমেন্ট বদলালে commit মেসেজে `[skip render]` লিখলে ডিপ্লয় হয় না।
 
 টিমমেটের নতুন বদল আনতে:
 
@@ -96,10 +101,9 @@ git pull upstream main
 
 ## ফ্রি প্ল্যানের সীমা
 
-- ৫১২ MB RAM, ০.১ CPU। লোকাল Docker-এ একই সীমায় (নকল AI দিয়ে) W3C demo পেজে সর্বোচ্চ প্রায় ২৮০ MB লেগেছে।
+- ৫১২ MB RAM, ০.১ CPU।
 - ১৫ মিনিট কেউ না এলে ঘুমিয়ে যায়; পরের বার খুলতে প্রায় ১ মিনিট।
 - মাসে ৭৫০ ঘণ্টা।
-- Groq ফ্রি key-এর request সীমা আলাদা। অনেক "Fix failed" দেখলে আগে কোটা ভাবুন।
 - অ্যাপে login নেই, তাই লিংক সবাইকে দেবেন না।
 
 ## সমস্যা হলে
@@ -108,5 +112,6 @@ git pull upstream main
 |---|---|
 | বিল্ড ফেল | Render-এর **Logs** ট্যাব |
 | "The AI provider is unavailable" | `LLM_API_KEY` ঠিক আছে কিনা |
-| অ্যাপ রিস্টার্ট হচ্ছে | লগে `Out of memory`; ছোট পেজ দিয়ে চেষ্টা করুন |
-| অল্প কিছু সমস্যা প্রসেস হচ্ছে | ধীর CPU-তে সময়সীমা শেষ; `SCAN_TIME_BUDGET_S` বাড়ান |
+| অনেক "Fix failed" | Groq কোটা শেষ কিনা |
+| অ্যাপ রিস্টার্ট হচ্ছে | **Events** পেজে out of memory |
+| অল্প কিছু সমস্যা প্রসেস হচ্ছে | ধীর CPU-তে ২৪০ সেকেন্ডের সময়সীমা শেষ; `SCAN_TIME_BUDGET_S` বাড়ান |
