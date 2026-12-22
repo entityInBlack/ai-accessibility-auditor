@@ -130,6 +130,9 @@ app/
   usage.py              Counts AI calls (memory, and Postgres when DATABASE_URL is set)
   static/index.html     Web UI, served at /
   static/usage.js       Compiled from ui/usage.ts
+  static/models.html    The "All AI model performance" page (GET /models)
+  static/models.js      Compiled from ui/models.ts
+  static/model_tests.json  Scores of the fixed test tasks
   fixer/
     fixer.py            The pipeline: load, scan, fix, verify, report
     rules.py            Registry: which axe rule uses which strategy, plus hints
@@ -293,10 +296,13 @@ Never commit your `.env` file. It is already listed in `.gitignore` and `.docker
 - Results show summary counts, then one card per violation with the rule, WCAG criterion, severity, fix status, the original HTML, the suggested fix, and the explanation.
 - Filter by fix status or severity, copy any code block, and download the whole report as JSON.
 - Light and dark themes are supported.
-- The **AI model** box wakes up when a scan starts and shows the model being asked right now, the API calls of this scan as they are made, a running clock, and how much of that model's limit is left (where known, otherwise "unknown").
+- The **AI model** box wakes up when a scan starts and shows the model being asked right now, the API calls of this scan as they are made, a running clock, and what is known about that model's limit: how much is left, a documented rule such as "1 call at a time", an estimate from tests, or "Still unverified".
 - **Test history** keeps one entry per scan. Choose the last 1, 2 or 7 scans, or all, to compare how the models did: calls answered and average time. Models that were asked but did not answer are folded away.
+- **Pause / Resume** holds a running scan between two issues and lets it go on; the clocks stand still meanwhile. A scan paused for 10 minutes stops with the issues it has. **Cancel** stops the scan on the server too. The page does this with `POST /scan/{scan_id}/pause`, `resume` or `stop`, using the random `scan_id` it sent with the scan.
+- **All AI model performance** (the button on that box, or `/models`) shows one card per model; swipe, drag or use the arrows. Each card has circles for calls answered, fixes verified and test levels passed, the test tasks one by one, answer times, why calls failed, the limit and the last scans that asked the model. It refreshes every 5 seconds. A part with no data says "Still unverified".
+- The test scores come from `app/static/model_tests.json`, which `tools/benchmark_tiers.py` updates when a test run finishes a level. Commit the file to publish new scores.
 
-The section is written in TypeScript (`ui/usage.ts`) and compiled to `app/static/usage.js`, which is committed, so running the app needs no Node. To rebuild it after a change: `npx -p typescript tsc -p ui`.
+The section is written in TypeScript (`ui/usage.ts`) and compiled to `app/static/usage.js` (and `ui/models.ts` to `app/static/models.js`), which are committed, so running the app needs no Node. To rebuild it after a change: `npx -p typescript tsc -p ui`.
 
 ---
 

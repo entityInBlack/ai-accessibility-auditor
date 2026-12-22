@@ -2,13 +2,14 @@ import logging
 import os
 import threading
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app import usage
 from app.fixer import llm
@@ -30,10 +31,32 @@ MAX_URL_LENGTH = 2048
 
 MAX_CONCURRENT_SCANS = int(os.environ.get("MAX_CONCURRENT_SCANS", "2"))
 _scan_slots = threading.BoundedSemaphore(MAX_CONCURRENT_SCANS)
+# A paused scan keeps its browser and its slot, so it is not held for ever.
+MAX_PAUSE_S = 600
+
+
+class ScanControl:
+    """Lets the page pause, resume or stop the scan it started."""
+
+    def __init__(self) -> None:
+        self.go = threading.Event()
+        self.go.set()
+        self.stopped = False
+
+    def wait_turn(self) -> bool:
+        """Block while paused. False means: process nothing more."""
+        if not self.go.wait(MAX_PAUSE_S):
+            self.stopped = True
+        return not self.stopped
+
+
+_controls: dict[str, ScanControl] = {}  # scan id -> the running scan
 
 
 class ScanRequest(BaseModel):
     url: str
+    # a random id from the page; with it the page can pause or stop this scan
+    scan_id: str | None = Field(None, pattern=r"^[A-Za-z0-9-]{16,64}$")
 
     @field_validator("url")
     @classmethod
@@ -96,6 +119,35 @@ def usage_script():
     return FileResponse(STATIC_DIR / "usage.js", media_type="text/javascript")
 
 
+@app.get("/models", include_in_schema=False)
+def models_page():
+    return FileResponse(STATIC_DIR / "models.html")
+
+
+@app.get("/models.js", include_in_schema=False)
+def models_script():
+    return FileResponse(STATIC_DIR / "models.js", media_type="text/javascript")
+
+
+@app.get("/model_tests.json", include_in_schema=False)
+def model_tests():
+    """Scores from tools/benchmark_tiers.py, the fixed test tasks."""
+    return FileResponse(STATIC_DIR / "model_tests.json")
+
+
+@app.post("/scan/{scan_id}/{action}")
+def control_scan(scan_id: str, action: Literal["pause", "resume", "stop"]):
+    control = _controls.get(scan_id)
+    if control is None:
+        return JSONResponse(status_code=404, content={"error": "That scan is not running."})
+    if action == "pause":
+        control.go.clear()
+    else:
+        control.stopped = control.stopped or action == "stop"
+        control.go.set()
+    return {"status": action}
+
+
 @app.post("/scan")
 def scan(req: ScanRequest):
     try:
@@ -109,14 +161,22 @@ def scan(req: ScanRequest):
             content={"error": "The server is busy with other scans. Try again shortly."},
             headers={"Retry-After": "30"},
         )
+    control = ScanControl() if req.scan_id else None
+    if control:
+        _controls[req.scan_id] = control
     try:
         with usage.scan_run(req.url) as run:
-            report = fix_page(req.url)
+            report = fix_page(req.url, **({"wait_turn": control.wait_turn} if control else {}))
             run.update(
                 outcome="done",
                 found=report["total_violations_found"],
                 processed=report["violations_processed"],
                 verified=sum(r["status"] == "verified" for r in report["results"]),
+                fixes=[
+                    (*r["model"], r["status"] == "verified")
+                    for r in report["results"]
+                    if r.get("model")
+                ],
             )
     except SSRFBlocked as e:
         return JSONResponse(status_code=422, content={"error": str(e)})
@@ -132,6 +192,8 @@ def scan(req: ScanRequest):
         logger.exception("Unexpected failure scanning %s", req.url)
         return JSONResponse(status_code=502, content={"error": "The scan failed."})
     finally:
+        if control:
+            _controls.pop(req.scan_id, None)
         _scan_slots.release()
 
     return {

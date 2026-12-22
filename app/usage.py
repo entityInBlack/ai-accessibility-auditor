@@ -1,6 +1,6 @@
 """Counts the AI calls this app makes, for the "AI models" part of the page.
 
-Calls are kept in memory. When DATABASE_URL (Postgres) is set they are also
+Calls of the last 30 days are kept in memory. When DATABASE_URL (Postgres) is set they are also
 saved there, so the counts survive a restart. Each scan is also summed up per
 model, for the test history. Stored: the service, the model, times, results,
 numbers and the host name of a scanned site. Never a key, a full URL or any
@@ -22,7 +22,7 @@ from app.fixer import llm
 
 logger = logging.getLogger("accesspilot")
 
-_KEEP_SECONDS = 7 * 24 * 3600
+_KEEP_SECONDS = 30 * 24 * 3600
 _KEEP_EVENTS = 5000
 _DAY = 24 * 3600
 # The writer closes its connection after this long with nothing to save, so a
@@ -56,6 +56,17 @@ _GEMINI_DAILY = {
 }
 _SHARED_DAILY = {"OpenRouter": 50}  # one budget for all of its free models
 _MODEL_DAILY = {"SambaNova": 20}
+# Limits that are not a count of requests. Z.AI's come from the Rate Limits page
+# of the account used to test this app.
+_MODEL_NOTES = {
+    ("Z.AI", "glm-4.7-flash"): "1 call at a time",
+    ("Z.AI", "glm-4.6v-flash"): "1 call at a time",
+    ("Z.AI", "glm-4.5-flash"): "2 calls at a time",
+}
+_PROVIDER_NOTES = {
+    "Cloudflare": "10,000 Neurons a day, shared by its models",
+    "Kilo": "200 calls an hour",
+}
 
 _COLUMNS = (
     "at", "request", "provider", "model", "outcome", "status", "seconds",
@@ -129,7 +140,9 @@ def record(call: dict) -> None:
         calls = _run_calls.get()
         if calls is not None:
             key = (event["provider"], event["model"])
-            tally = calls.setdefault(key, {"ok": 0, "failed": 0, "seconds": 0.0})
+            tally = calls.setdefault(
+                key, {"ok": 0, "failed": 0, "seconds": 0.0, "fixes": 0, "verified": 0}
+            )
             if event["outcome"] == "ok":
                 tally["ok"] += 1
                 tally["seconds"] += event["seconds"]
@@ -170,6 +183,12 @@ def scan_run(url: str):
     finally:
         _run_calls.reset(token)
         run["seconds"] = round(time.monotonic() - started, 1)
+        # (host, model, verified) for every fix a model wrote
+        for host, model, verified in run.pop("fixes", []):
+            tally = calls.get((PROVIDERS.get(host, host), model))
+            if tally:
+                tally["fixes"] += 1
+                tally["verified"] += bool(verified)
         run["models"] = [
             {
                 "provider": provider,
@@ -177,6 +196,8 @@ def scan_run(url: str):
                 "ok": t["ok"],
                 "failed": t["failed"],
                 "ok_seconds": round(t["seconds"], 2),
+                "fixes": t["fixes"],
+                "verified": t["verified"],
             }
             for (provider, model), t in calls.items()
         ]
@@ -289,6 +310,56 @@ def _daily_limit(provider: str, model: str) -> int | None:
     return _SHARED_DAILY.get(provider) or _MODEL_DAILY.get(provider)
 
 
+def _most_in_a_day(times: list[float]) -> int:
+    """The most of these moments (oldest first) that fall inside any 24 hours."""
+    best = first = 0
+    for last, at in enumerate(times):
+        while at - times[first] >= _DAY:
+            first += 1
+        best = max(best, last - first + 1)
+    return best
+
+
+def _before_refusal(events: list[dict], provider: str) -> int:
+    """The most calls a service answered on one UTC day before it said no more."""
+    answered: dict[int, int] = {}
+    refused: dict[int, int] = {}
+    for e in events:
+        if e["provider"] != provider:
+            continue
+        day = int(e["at"] // _DAY)
+        if e["outcome"] == "ok":
+            answered[day] = answered.get(day, 0) + 1
+        elif e["outcome"] == "limit reached":
+            refused.setdefault(day, answered.get(day, 0))
+    return max(refused.values(), default=0)
+
+
+def _describe_limit(entry: dict, events: list[dict], times: list[float]) -> None:
+    """Say what is known about a model's limit, and how it is known."""
+    provider = entry["provider"]
+    seen = _most_in_a_day(times)
+    note = _MODEL_NOTES.get((provider, entry["model"])) or _PROVIDER_NOTES.get(provider)
+    estimate = None
+    if provider in _PROVIDER_NOTES:
+        count = _before_refusal(events, provider)
+        if count:
+            estimate = f"about {count} calls a day before the service said no"
+    if estimate is None and seen and entry["limit"] is None:
+        estimate = f"at least {seen} calls a day"
+
+    if entry["limit"] is not None:
+        note = f"{entry['limit']} calls a day"
+        basis = "reported" if entry["limit_source"].startswith("reported") else "documented"
+    elif note:
+        basis = "documented"
+    elif estimate:
+        note, basis, estimate = estimate, "estimated", None
+    else:
+        note, basis = "Still unverified", "unverified"
+    entry.update(limit_note=note, limit_basis=basis, limit_estimate=estimate, seen_day=seen)
+
+
 def snapshot(log_size: int = 50) -> dict:
     """Everything the page shows."""
     if _db_url():
@@ -307,6 +378,8 @@ def snapshot(log_size: int = 50) -> dict:
             "resting_seconds": 0, "calls_day": 0, "calls_week": 0, "ok_day": 0,
             "failed_day": 0, "average_seconds": None, "limit": None,
             "remaining": None, "limit_source": None, "last_answered_by": None,
+            "calls_all": 0, "ok_all": 0, "failures": {}, "fastest_seconds": None,
+            "slowest_seconds": None, "fixes": 0, "verified": 0, "recent": [],
         })
 
     for state in llm.route_states():
@@ -315,6 +388,7 @@ def snapshot(log_size: int = 50) -> dict:
         entry["resting_seconds"] = state["resting_seconds"]
 
     ok_seconds: dict[tuple[str, str], list[float]] = {}
+    ok_times: dict[tuple[str, str], list[float]] = {}
     last_outcome: dict[tuple[str, str], str] = {}
     shared_used: dict[str, int] = {}
     switches = []
@@ -322,16 +396,22 @@ def snapshot(log_size: int = 50) -> dict:
     for e in events:
         key = (e["provider"], e["model"])
         entry = row(*key)
-        entry["calls_week"] += 1
+        entry["calls_all"] += 1
+        if e["at"] >= now - 7 * _DAY:
+            entry["calls_week"] += 1
         in_day = e["at"] >= now - _DAY
-        last_outcome[key] = e["outcome"]
         if in_day:
+            last_outcome[key] = e["outcome"]
             entry["calls_day"] += 1
             entry["ok_day" if e["outcome"] == "ok" else "failed_day"] += 1
             shared_used[e["provider"]] = shared_used.get(e["provider"], 0) + 1
         if e["outcome"] == "ok":
+            entry["ok_all"] += 1
             ok_seconds.setdefault(key, []).append(e["seconds"])
+            ok_times.setdefault(key, []).append(e["at"])
             entry["last_answered_by"] = e["answered_by"]
+        else:
+            entry["failures"][e["outcome"]] = entry["failures"].get(e["outcome"], 0) + 1
         if e["remaining_requests"] is not None and in_day:
             entry["limit"] = e["limit_requests"]
             entry["remaining"] = e["remaining_requests"]
@@ -350,6 +430,8 @@ def snapshot(log_size: int = 50) -> dict:
         seconds = ok_seconds.get(key)
         if seconds:
             entry["average_seconds"] = round(sum(seconds) / len(seconds), 2)
+            entry["fastest_seconds"] = min(seconds)
+            entry["slowest_seconds"] = max(seconds)
         limit = _daily_limit(*key)
         if entry["limit_source"] is None and limit:
             provider = key[0]
@@ -363,6 +445,17 @@ def snapshot(log_size: int = 50) -> dict:
             entry["limit_source"] = (
                 "documented, shared by this service" if shared else "documented"
             )
+
+    for run in runs[::-1]:  # oldest first
+        for m in run["models"]:
+            entry = row(m["provider"], m["model"])
+            entry["fixes"] += m.get("fixes", 0)
+            entry["verified"] += m.get("verified", 0)
+            entry["recent"] = [*entry["recent"], {
+                "at": run["at"], "ok": m["ok"], "failed": m["failed"],
+            }][-10:]
+    for key, entry in models.items():
+        _describe_limit(entry, events, ok_times.get(key, []))
 
     current = next((e for e in reversed(events) if e["outcome"] == "ok"), None)
     return {

@@ -11,6 +11,8 @@ interface ModelRow {
   limit: number | null;
   remaining: number | null;
   limit_source: string | null;
+  limit_note: string;
+  limit_basis: string;
 }
 
 interface Named {
@@ -59,6 +61,7 @@ interface Usage {
   let clickedAt = 0; // this browser's clock, when this task began
   let took = 0; // how long the finished task ran, in ms
   let named = false; // this task's first model has been shown
+  let pausedAt = 0; // this browser's clock, while the task is paused
 
   const key = (m: Named): string => m.provider + " · " + m.model;
 
@@ -78,9 +81,9 @@ interface Usage {
 
   // the task's own clock: it runs while the scan does, then stays
   function showTime(): void {
-    const s = Math.floor((scanning ? Date.now() - clickedAt : took) / 1000);
+    const s = Math.floor((scanning ? (pausedAt || Date.now()) - clickedAt : took) / 1000);
     say("mTime", Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") +
-      (scanning ? " so far" : " in total"));
+      (!scanning ? " in total" : pausedAt ? " · paused" : " so far"));
   }
 
   // the task's calls and time, with the limit and speed of the model shown
@@ -109,11 +112,14 @@ interface Usage {
         (meter.firstElementChild as HTMLElement).style.width =
           Math.min(100, (100 * row.remaining) / row.limit) + "%";
       }
+    } else if (row.limit !== null) {
+      say("mLimit", row.limit + " a day");
+      say("mLimitNote", "last call hit a limit; " + row.limit_source);
     } else {
-      say("mLimit", "unknown");
-      say("mLimitNote", row.limit === null
-        ? ""
-        : "last call hit a limit; " + row.limit + " a day, " + row.limit_source);
+      say("mLimit", row.limit_note);
+      say("mLimitNote", row.limit_basis === "estimated"
+        ? "estimated from tests"
+        : row.limit_basis === "documented" ? "documented by the service" : "not verified yet");
     }
 
     const average = row.average_seconds === null
@@ -240,6 +246,9 @@ interface Usage {
   const reveal = (): void => byId("usage").scrollIntoView({ block: "nearest" });
 
   function setMode(mode: "idle" | "working" | "done"): void {
+    // leaving the page would stop a scan or drop its results: open beside it then
+    const link = byId("allModels") as HTMLAnchorElement;
+    link.target = mode === "idle" ? "" : "_blank";
     byId("usage").className = "card model-now " + mode;
     say("modelState", mode === "working" ? "Working" : mode === "done" ? "Finished" : "Idle");
   }
@@ -303,6 +312,16 @@ interface Usage {
   let timer: number | undefined;
   let tick: number | undefined;
   new MutationObserver(() => {
+    // while paused the clock stands still; the paused time is not counted
+    const paused = scanButton.hasAttribute("data-paused");
+    if (paused !== !!pausedAt) {
+      if (paused) pausedAt = Date.now();
+      else {
+        clickedAt += Date.now() - pausedAt;
+        pausedAt = 0;
+      }
+      if (scanButton.disabled) showTime();
+    }
     if (scanButton.disabled === scanning) return;
     scanning = scanButton.disabled;
     window.clearInterval(timer);
@@ -321,7 +340,7 @@ interface Usage {
       timer = window.setInterval(() => void load(), 1500);
     }
     void load();
-  }).observe(scanButton, { attributes: true, attributeFilter: ["disabled"] });
+  }).observe(scanButton, { attributes: true, attributeFilter: ["disabled", "data-paused"] });
 
   byId("runFilters").addEventListener("click", (e) => {
     const button = (e.target as HTMLElement).closest("button");

@@ -3,6 +3,7 @@ import io
 import logging
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -195,6 +196,7 @@ def _new_result(violation: dict, node: dict, strategy: str) -> dict:
         "needs_review": False,
         "status": None,
         "detail": "",
+        "model": None,  # (host, model) that wrote the fix, when one did
     }
 
 
@@ -312,6 +314,7 @@ def fix_and_verify_node(page: Page, violation: dict, node: dict) -> dict:
             explanation=fix.explanation,
             llm_validated=fix.llm_validated,
             needs_review=bool(rule.get("needs_review")),
+            model=fix.model,
         )
         page.locator(selector).evaluate(_ATTR_JS, [attribute, fix.attribute_value])
         return _decide(page, selector, rule_id, rules_before, result)
@@ -325,6 +328,7 @@ def fix_and_verify_node(page: Page, violation: dict, node: dict) -> dict:
         fix_code=fix.fix_code,
         explanation=fix.explanation,
         llm_validated=fix.llm_validated,
+        model=fix.model,
     )
 
     original_tag = page.locator(selector).evaluate("(el) => el.tagName")
@@ -445,11 +449,12 @@ def _error_result(violation: dict, node: dict) -> dict:
     return result
 
 
-def fix_page(fixture_path: str) -> dict:
+def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> dict:
     url = resolve_target(fixture_path)
     results = []
     blocked: list[str] = []
     started = time.monotonic()
+    paused = 0.0
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=CHROMIUM_ARGS)
@@ -483,7 +488,12 @@ def fix_page(fixture_path: str) -> dict:
 
             total_found = len(all_pairs)
             for violation, node in all_pairs[:MAX_VIOLATIONS_PROCESSED]:
-                if time.monotonic() - started > SCAN_TIME_BUDGET_S:
+                if wait_turn is not None:  # holds here while the scan is paused
+                    asked = time.monotonic()
+                    if not wait_turn():
+                        break
+                    paused += time.monotonic() - asked
+                if time.monotonic() - started - paused > SCAN_TIME_BUDGET_S:
                     logger.warning("Scan time budget reached for %s", url)
                     break
                 try:

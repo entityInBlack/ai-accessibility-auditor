@@ -3,6 +3,7 @@ import logging
 import os
 import time
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlparse
@@ -268,6 +269,14 @@ def _backoff_seconds(response: requests.Response, attempt: int) -> float:
     return min(max(wait, 0.0), _MAX_BACKOFF_S)
 
 
+# (host, model) that gave the last answer to the code running now
+_answered: ContextVar[tuple[str, str] | None] = ContextVar("answered", default=None)
+
+
+def last_answered() -> tuple[str, str] | None:
+    return _answered.get()
+
+
 # request id -> (model asked, clock time), while its answer is awaited
 _in_flight: dict[str, tuple[_Route, float]] = {}
 
@@ -399,6 +408,7 @@ def llm_chat(
         status = 0 if response is None else response.status_code
         if 200 <= status < 300:
             _refusals.pop((route.base_url, route.model), None)
+            _answered.set((urlparse(route.base_url).hostname or "", route.model))
             break
         # A rate limit, a silent server or a busy one moves on to a backup that
         # is ready. Any other problem with the main model is reported. A backup

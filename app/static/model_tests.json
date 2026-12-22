@@ -1,0 +1,323 @@
+{
+ "updated": "2026-12-23",
+ "tasks_per_level": 5,
+ "pass_marks": {
+  "simple": 4,
+  "medium": 4,
+  "complex": 3
+ },
+ "models": [
+  {
+   "provider": "Groq",
+   "model": "openai/gpt-oss-120b",
+   "simple": 5,
+   "medium": 5,
+   "complex": 5,
+   "seconds": 1.2
+  },
+  {
+   "provider": "Gemini",
+   "model": "gemini-3-flash-preview",
+   "simple": 5,
+   "medium": 5,
+   "complex": 4,
+   "seconds": 6.6,
+   "limit": "20 calls a day"
+  },
+  {
+   "provider": "Kilo",
+   "model": "kilo-auto/free",
+   "simple": 5,
+   "medium": 5,
+   "complex": 4,
+   "seconds": 5.5,
+   "note": "A router: Kilo picks which model answers, so results can change.",
+   "limit": "200 calls an hour"
+  },
+  {
+   "provider": "Cloudflare",
+   "model": "@cf/openai/gpt-oss-120b",
+   "simple": 5,
+   "medium": 4,
+   "complex": 4,
+   "seconds": 10.4,
+   "recheck": "medium",
+   "note": "One medium task was marked by an older, looser check and needs a re-run."
+  },
+  {
+   "provider": "Groq",
+   "model": "qwen/qwen3.8-27b",
+   "simple": 5,
+   "medium": 5,
+   "complex": 1,
+   "seconds": 0.5
+  },
+  {
+   "provider": "Gemini",
+   "model": "gemini-3.1-flash-lite",
+   "simple": 4,
+   "medium": 5,
+   "complex": 1,
+   "seconds": 0.9,
+   "limit": "500 calls a day"
+  },
+  {
+   "provider": "Gemini",
+   "model": "gemini-3.5-flash-lite",
+   "simple": 4,
+   "medium": 5,
+   "complex": 1,
+   "seconds": 1.2,
+   "limit": "500 calls a day"
+  },
+  {
+   "provider": "CLōD",
+   "model": "clod/gemma-4-31b-it",
+   "simple": 4,
+   "medium": 5,
+   "complex": 1,
+   "seconds": 1.7,
+   "limit": "50 calls and 200K tokens a day"
+  },
+  {
+   "provider": "Kilo",
+   "model": "upstage/solar-mini-4-5-free",
+   "simple": 4,
+   "medium": 5,
+   "complex": 1,
+   "seconds": 1.1,
+   "limit": "200 calls an hour"
+  },
+  {
+   "provider": "SEA-LION",
+   "model": "Qwen-SEA-LION-v5-397B-A17B-Plus-NVFP4",
+   "simple": 4,
+   "medium": 5,
+   "complex": 1,
+   "seconds": 1.3
+  },
+  {
+   "provider": "SEA-LION",
+   "model": "Qwen-SEA-LION-v5-27B",
+   "simple": 5,
+   "medium": 5,
+   "complex": 1,
+   "seconds": 3.4
+  },
+  {
+   "provider": "Routeway",
+   "model": "gemma-4-26b-a4b-it-darksoul:free",
+   "simple": 5,
+   "medium": 4,
+   "complex": 1,
+   "seconds": 2.8
+  },
+  {
+   "provider": "Routeway",
+   "model": "gemma-4-26b-a4b-it-meromero:free",
+   "simple": 5,
+   "medium": 4,
+   "complex": 1,
+   "seconds": 1.9
+  },
+  {
+   "provider": "Routeway",
+   "model": "gemma-4-26b-a4b-it-musica:free",
+   "simple": 5,
+   "medium": 4,
+   "complex": 1,
+   "seconds": 1.9
+  },
+  {
+   "provider": "Routeway",
+   "model": "gemma-4-26b-a4b-it-moonlight:free",
+   "simple": 4,
+   "medium": 4,
+   "complex": 1,
+   "seconds": 0.5
+  },
+  {
+   "provider": "Routeway",
+   "model": "gemma-4-26b-a4b-it-luminous:free",
+   "simple": 4,
+   "medium": 4,
+   "complex": 0,
+   "seconds": 0.4
+  },
+  {
+   "provider": "Cloudflare",
+   "model": "@cf/openai/gpt-oss-20b",
+   "simple": 5,
+   "medium": 3,
+   "complex": null,
+   "seconds": 7.1
+  },
+  {
+   "provider": "CLōD",
+   "model": "clod/qwen3p5-9b",
+   "simple": 4,
+   "medium": 2,
+   "complex": null,
+   "seconds": 1.0,
+   "limit": "50 calls and 200K tokens a day"
+  },
+  {
+   "provider": "Z.AI",
+   "model": "glm-4.7-flash",
+   "simple": 4,
+   "medium": 3,
+   "complex": null,
+   "seconds": 26.9
+  },
+  {
+   "provider": "SEA-LION",
+   "model": "Nemotron-SEA-LION-v4.8-120B-A12B",
+   "simple": 4,
+   "medium": 3,
+   "complex": null,
+   "seconds": 1.0
+  },
+  {
+   "provider": "Kilo",
+   "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+   "simple": 4,
+   "medium": 3,
+   "complex": null,
+   "seconds": 7.4,
+   "limit": "200 calls an hour"
+  },
+  {
+   "provider": "Kilo",
+   "model": "stealth/glyph-cluster",
+   "simple": 5,
+   "medium": 3,
+   "complex": null,
+   "seconds": 25.5,
+   "limit": "200 calls an hour"
+  },
+  {
+   "provider": "Kilo",
+   "model": "nvidia/nemotron-3.5-super-vl:free",
+   "simple": 5,
+   "medium": 3,
+   "complex": null,
+   "seconds": 52.5,
+   "limit": "200 calls an hour"
+  },
+  {
+   "provider": "Z.AI",
+   "model": "glm-4.5-flash",
+   "simple": 3,
+   "medium": null,
+   "complex": null,
+   "seconds": 27.8
+  },
+  {
+   "provider": "Z.AI",
+   "model": "glm-4.6v-flash",
+   "simple": 0,
+   "medium": null,
+   "complex": null,
+   "seconds": 16.6
+  },
+  {
+   "provider": "SEA-LION",
+   "model": "Qwen-SEA-LION-v4.5-27B-IT",
+   "simple": 3,
+   "medium": null,
+   "complex": null,
+   "seconds": 0.9
+  },
+  {
+   "provider": "SEA-LION",
+   "model": "Gemma-SEA-LION-v4-27B-IT",
+   "simple": 3,
+   "medium": null,
+   "complex": null,
+   "seconds": 0.9
+  },
+  {
+   "provider": "Routeway",
+   "model": "gemma-4-26b-a4b-it-chimerax:free",
+   "simple": 3,
+   "medium": null,
+   "complex": null,
+   "seconds": 0.3
+  },
+  {
+   "provider": "Kilo",
+   "model": "liquid/lfm-3-1.7b:free",
+   "simple": 2,
+   "medium": null,
+   "complex": null,
+   "seconds": 15.1,
+   "limit": "200 calls an hour"
+  },
+  {
+   "provider": "Kilo",
+   "model": "nvidia/nemotron-3.5-lightning:free",
+   "simple": 2,
+   "medium": null,
+   "complex": null,
+   "seconds": 37.9,
+   "limit": "200 calls an hour"
+  },
+  {
+   "provider": "Groq",
+   "model": "openai/gpt-oss-20b",
+   "simple": 5,
+   "medium": 4,
+   "complex": null,
+   "seconds": 1.7
+  },
+  {
+   "provider": "Gemini",
+   "model": "gemini-4-hydrogen",
+   "simple": 5,
+   "medium": 5,
+   "complex": null,
+   "seconds": 9.2
+  },
+  {
+   "provider": "Gemini",
+   "model": "gemini-3.8-flash",
+   "simple": 5,
+   "medium": null,
+   "complex": null,
+   "seconds": null
+  },
+  {
+   "provider": "Gemini",
+   "model": "gemini-3.6-flash",
+   "simple": 5,
+   "medium": null,
+   "complex": null,
+   "seconds": null
+  },
+  {
+   "provider": "OpenRouter",
+   "model": "nvidia/nemotron-3.5-super-vl:free",
+   "simple": 5,
+   "medium": null,
+   "complex": null,
+   "seconds": 28.9
+  },
+  {
+   "provider": "Cloudflare",
+   "model": "@cf/qwen/qwen3.8-27b",
+   "simple": 5,
+   "medium": null,
+   "complex": null,
+   "seconds": 45.4
+  },
+  {
+   "provider": "Kilo",
+   "model": "recursive/flint-v1.1:free",
+   "simple": 5,
+   "medium": null,
+   "complex": null,
+   "seconds": 71.8,
+   "limit": "200 calls an hour"
+  }
+ ]
+}

@@ -6,5 +6,5 @@
     "newLine": "lf",
     "outDir": "../app/static"
   },
-  "files": ["usage.ts"]
+  "files": ["usage.ts", "models.ts"]
 }

@@ -16,6 +16,9 @@
   --track:#e3e5fb;
   --shadow:0 1px 2px rgba(19,24,51,.05),0 10px 30px -14px rgba(19,24,51,.18);
   --shadow-up:0 2px 4px rgba(19,24,51,.06),0 18px 40px -16px rgba(79,70,229,.32);
+  --glow-a:62%; --glow-b:58%; --glow-c:36%; --glow-op:.85;
+  --wash:linear-gradient(140deg,#fff 0%,#fff 38%,#f3efff 72%,#e9f6fc 100%);
+  --page:linear-gradient(180deg,#eeebff 0,#f1f4ff 320px,#f5f6fc 720px);
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -25,27 +28,31 @@
     --ok:#86efac; --ok-bg:#14361f; --warn:#fde68a; --warn-bg:#3a2f0b; --bad:#fca5a5; --bad-bg:#421515; --info:#93c5fd; --info-bg:#17224a; --neutral-bg:#2b3157;
     --seg-ok:#4ade80; --seg-bad:#f87171; --seg-warn:#fbbf24; --seg-none:#64748b;
     --code-bg:#070a17; --track:#282e5a;
-    --shadow:0 10px 30px -14px rgba(0,0,0,.6); --shadow-up:0 18px 40px -16px rgba(139,147,250,.35);
+    --shadow:0 10px 30px -14px rgba(0,0,0,.6); --shadow-up:0 18px 40px -16px rgba(139,147,250,.35); --glow-a:42%; --glow-b:34%; --glow-c:22%; --glow-op:.6; --wash:linear-gradient(140deg,#161b36 0%,#141830 40%,#1b1a3f 74%,#12253a 100%); --page:linear-gradient(180deg,#14163a 0,#0d1126 340px,#0a0d1d 760px);
   }
 }
+:root[data-theme="light"]{color-scheme:light}
 :root[data-theme="dark"]{
+  color-scheme:dark;
   --bg:#0a0d1d; --surface:#141830; --surface2:#1d2242; --text:#eaedfa; --muted:#a2abc6;
   --border:#2b3159; --brand:#8b93fa; --brand2:#c4a1ff; --brand3:#67d3ea; --brand-ink:#0a0d1d; --focus:#93c5fd;
   --critical:#fca5a5; --serious:#fdba74; --moderate:#fde68a; --minor:#cbd5e1;
   --ok:#86efac; --ok-bg:#14361f; --warn:#fde68a; --warn-bg:#3a2f0b; --bad:#fca5a5; --bad-bg:#421515; --info:#93c5fd; --info-bg:#17224a; --neutral-bg:#2b3157;
   --seg-ok:#4ade80; --seg-bad:#f87171; --seg-warn:#fbbf24; --seg-none:#64748b;
   --code-bg:#070a17; --track:#282e5a;
-  --shadow:0 10px 30px -14px rgba(0,0,0,.6); --shadow-up:0 18px 40px -16px rgba(139,147,250,.35);
+  --shadow:0 10px 30px -14px rgba(0,0,0,.6); --shadow-up:0 18px 40px -16px rgba(139,147,250,.35); --glow-a:42%; --glow-b:34%; --glow-c:22%; --glow-op:.6; --wash:linear-gradient(140deg,#161b36 0%,#141830 40%,#1b1a3f 74%,#12253a 100%); --page:linear-gradient(180deg,#14163a 0,#0d1126 340px,#0a0d1d 760px);
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:76px}
-body{margin:0;-webkit-font-smoothing:antialiased;background:var(--bg);color:var(--text);font:16px/1.55 "Segoe UI Variable Text",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html{background:var(--bg)}
+body{margin:0;-webkit-font-smoothing:antialiased;background:var(--page) no-repeat,var(--bg);min-height:100vh;color:var(--text);font:16px/1.55 "Segoe UI Variable Text",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 h1,h2,h3{font-family:"Segoe UI Variable Display",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 h1,h2,h3,th,strong,b{font-weight:600}
 /* two soft lights drifting behind the page */
-.glow{position:fixed;z-index:-1;border-radius:50%;pointer-events:none;width:560px;height:560px;opacity:.55}
-.glow.a{top:-260px;left:-120px;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand) 34%,transparent),transparent);animation:drift 16s ease-in-out infinite alternate}
-.glow.b{top:-200px;right:-160px;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand3) 26%,transparent),transparent);animation:drift 21s ease-in-out infinite alternate-reverse}
+.glow{position:fixed;z-index:-1;border-radius:50%;pointer-events:none;width:560px;height:560px;opacity:var(--glow-op)}
+.glow.c{bottom:-300px;left:30%;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand2) var(--glow-c),transparent),transparent);animation:drift 24s ease-in-out infinite alternate}
+.glow.a{top:-260px;left:-120px;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand) var(--glow-a),transparent),transparent);animation:drift 16s ease-in-out infinite alternate}
+.glow.b{top:-200px;right:-160px;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand3) var(--glow-b),transparent),transparent);animation:drift 21s ease-in-out infinite alternate-reverse}
 @keyframes drift{to{transform:translate(70px,60px) scale(1.12)}}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
 [tabindex="-1"]:focus{outline:none}
@@ -86,7 +93,8 @@ label.lbl{display:block;font-weight:600;font-size:.9rem;margin-bottom:8px}
 input[type=url]{width:100%;min-width:0;padding:14px 14px 14px 44px;font:inherit;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:12px}
 input:focus{border-color:var(--brand)}
 button.primary{display:inline-flex;align-items:center;justify-content:center;gap:9px;background:linear-gradient(115deg,var(--brand),var(--brand2));color:var(--brand-ink);border:0;border-radius:12px;padding:13px 26px;font:inherit;font-weight:600;cursor:pointer;box-shadow:var(--shadow-up);transition:transform .15s,filter .15s}
-button.primary:hover{filter:brightness(1.1);transform:translateY(-1px)}
+button.primary{background-size:180% 100%;transition:transform .15s,filter .15s,background-position .5s}
+button.primary:hover{filter:brightness(1.1);transform:translateY(-1px);background-position:100% 0}
 button.primary:hover svg{transform:translateX(3px)}
 button.primary svg{transition:transform .15s}
 button.primary:disabled{filter:saturate(.45);cursor:not-allowed;transform:none}
@@ -99,12 +107,17 @@ button.primary:disabled{filter:saturate(.45);cursor:not-allowed;transform:none}
 .meter>span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--brand),var(--brand2));transform-origin:left;animation:grow .7s ease-out;transition:width .5s}
 @keyframes grow{from{transform:scaleX(0)}}
 
+form.scan,.history,.model-now.idle,.model-now.done,#progress,.overview>.card,.v{background:var(--wash)}
+form.scan,.history,.model-now.idle{transition:box-shadow .25s,border-color .25s,transform .25s}
+.history:hover,.model-now.idle:hover{border-color:color-mix(in srgb,var(--brand) 45%,var(--border));box-shadow:var(--shadow-up)}
+.chip:hover{background:color-mix(in srgb,var(--brand) 12%,var(--surface2))}
 .model-now{margin-top:18px;padding:18px 20px;border:2px solid var(--border)}
 .model-now.working{border-color:transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,linear-gradient(90deg,var(--brand),var(--brand3),var(--brand2),var(--brand)) border-box;background-size:100% 100%,300% 100%;animation:border-flow 3s linear infinite;box-shadow:var(--shadow-up)}
 @keyframes border-flow{to{background-position:0 0,300% 0}}
 .mn-head{display:flex;align-items:center;gap:10px}
 .mn-head h2{margin:0;font-size:1rem}
-.mn-head .badge{margin-left:auto}
+.mn-link{margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface2);color:var(--brand);font-size:.84rem;font-weight:600;text-decoration:none;transition:border-color .15s,transform .15s}
+.mn-link:hover{border-color:var(--brand);transform:translateY(-1px)}
 .working .mn-head .badge{background:var(--ok-bg);color:var(--ok)}
 .mn-dot{width:11px;height:11px;border-radius:50%;background:var(--muted);flex:none}
 .working .mn-dot{background:var(--seg-ok);animation:ring-ok 1.3s ease-out infinite}
@@ -114,7 +127,8 @@ button.primary:disabled{filter:saturate(.45);cursor:not-allowed;transform:none}
 .idle .mn-name{margin:0;font-size:.95rem;font-weight:500;color:var(--muted)}
 .model-now.idle{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;row-gap:4px;padding:14px 20px}
 .idle .mn-head{display:contents}
-.idle .mn-head .badge{order:1}
+.idle .mn-link{order:1}
+.idle .mn-head .badge{order:2}
 .mn-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 0}
 .mn-stats>div{background:var(--surface2);border-radius:12px;padding:11px 14px}
 .mn-stats dt{color:var(--muted);font-size:.82rem;font-weight:500}
@@ -144,6 +158,11 @@ button.primary:disabled{filter:saturate(.45);cursor:not-allowed;transform:none}
 .steps li.done .dot::before{content:"✓"}
 .steps li.done::before,.steps li.active::before{background:var(--brand)}
 
+.run-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#pauseNote{margin:8px 0 0}
+#pauseNote:empty{margin:0}
+#progress.paused::before,#progress.paused .spinner,#progress.paused .steps .dot{animation-play-state:paused}
+#progress.paused .ph{color:var(--warn)}
 #error{margin-top:18px;padding:16px 18px;border-color:var(--bad);background:var(--bad-bg)}
 #error h2{margin:0 0 4px;font-size:1.05rem;color:var(--bad)}
 #error p{margin:0;word-break:break-word}
@@ -275,6 +294,11 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
   .history .mn-head .filters{margin-left:0;width:100%;justify-content:space-between}
   .filters.seg button{padding:5px 11px}
   .idle .mn-name{order:2;flex-basis:100%}
+  .mn-head{flex-wrap:wrap}
+  .mn-head .badge{margin-left:auto}
+  .mn-link{order:3;margin-left:0}
+  .idle .mn-link{order:3}
+  .idle .mn-head .badge{order:1}
   .tbl th,.tbl td{padding:8px 4px}
   .tbl .meter{width:72px}
   form.scan .row button.primary{width:100%}
@@ -298,6 +322,7 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
 <a class="skip" href="#main">Skip to main content</a>
 <div class="glow a" aria-hidden="true"></div>
 <div class="glow b" aria-hidden="true"></div>
+<div class="glow c" aria-hidden="true"></div>
 <header class="top">
   <div class="wrap">
     <div class="logo">
@@ -343,6 +368,7 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       <div class="mn-head">
         <span class="mn-dot" aria-hidden="true"></span>
         <h2 id="modelHeading">AI model</h2>
+        <a class="mn-link" id="allModels" href="/models">All AI model performance <span aria-hidden="true">→</span></a>
         <span class="badge st-not_applicable" id="modelState">Idle</span>
       </div>
       <p class="mn-name" id="usageNow" aria-live="polite">Loading…</p>
@@ -362,7 +388,8 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
         <li><span class="dot" aria-hidden="true"></span>Applying each fix and re-scanning to verify</li>
       </ol>
       <p class="hint">These steps are an estimate. The AI model box above is live.</p>
-      <div style="margin-top:12px"><button class="icon-btn" type="button" id="cancelBtn">Cancel</button></div>
+      <div class="run-tools"><button class="icon-btn" type="button" id="pauseBtn" aria-pressed="false"><span aria-hidden="true" id="pauseIcon">⏸</span><span id="pauseLabel">Pause</span></button><button class="icon-btn" type="button" id="cancelBtn">Cancel</button></div>
+      <p class="hint" id="pauseNote" role="status"></p>
     </section>
 
     <section class="card" id="error" role="alert" hidden>
@@ -458,7 +485,7 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
   };
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const state = { data:null, status:"all", sev:"all" };
-  let timer=null, stepTimer=null, controller=null;
+  let timer=null, stepTimer=null, controller=null, scanId=null, pausedAt=0, pausedFor=0, advanceStep=null;
 
   const root=document.documentElement;
   try{const t=localStorage.getItem("ap-theme"); if(t) root.dataset.theme=t;}catch(e){}
@@ -503,9 +530,10 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     items.forEach(li=>li.className="");
     let i=0; items[0].classList.add("active"); pipe(0);
     const t0=Date.now();
+    pausedAt=0; pausedFor=0; showPaused(false);
     $("elapsed").textContent="0:00";
     $("phText").textContent="Auditing… this can take a few minutes";
-    timer=setInterval(()=>{ $("elapsed").textContent=fmt(Math.round((Date.now()-t0)/1000)); },1000);
+    timer=setInterval(()=>{ if(!pausedAt) $("elapsed").textContent=fmt(Math.round((Date.now()-t0-pausedFor)/1000)); },1000);
     const delays=[6000,8000,25000];
     const advance=()=>{
       if(i>=items.length-1) return;
@@ -514,11 +542,36 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       if(i<items.length-1) stepTimer=setTimeout(advance,delays[i]||15000);
     };
     stepTimer=setTimeout(advance,delays[0]);
+    advanceStep=()=>{ clearTimeout(stepTimer); stepTimer=setTimeout(advance,delays[i]||15000); };
   }
   function stopProgress(){
     clearInterval(timer); clearTimeout(stepTimer);
     $("progress").hidden=true; pipe(-1);
+    showPaused(false); scanId=null;
   }
+
+  // the server holds the scan between two issues while it is paused
+  function showPaused(paused){
+    $("pauseBtn").setAttribute("aria-pressed",String(paused));
+    $("pauseIcon").textContent=paused?"▶":"⏸";
+    $("pauseLabel").textContent=paused?"Resume":"Pause";
+    $("progress").classList.toggle("paused",paused);
+    $("phText").textContent=paused?"Paused":"Auditing… this can take a few minutes";
+    $("pauseNote").textContent=paused?"The issue in hand is finished first. A scan paused for 10 minutes stops with what it has.":"";
+    $("scanLabel").textContent=paused?"Paused":$("scanBtn").disabled?"Scanning…":"Run audit";
+    $("scanBtn").toggleAttribute("data-paused",paused);
+  }
+  function tell(action){
+    return fetch(apiBase()+"/scan/"+scanId+"/"+action,{method:"POST"}).then(r=>r.ok).catch(()=>false);
+  }
+  $("pauseBtn").addEventListener("click",async ()=>{
+    if(!scanId) return;
+    const pause=!pausedAt;
+    if(!await tell(pause?"pause":"resume")){ $("pauseNote").textContent="Could not reach the scan. Try again."; return; }
+    if(pause){ pausedAt=Date.now(); clearTimeout(stepTimer); }
+    else { pausedFor+=Date.now()-pausedAt; pausedAt=0; advanceStep(); }
+    showPaused(pause);
+  });
 
   function showError(title,msg){
     $("errTitle").textContent=title; $("errMsg").textContent=msg;
@@ -535,11 +588,12 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     $("scanBtn").disabled=true; $("scanLabel").textContent="Scanning…";
     startProgress();
     controller=new AbortController();
+    scanId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
     const timeout=setTimeout(()=>controller.abort("timeout"),130*60*1000); // above the server's 2 h budget
     try{
       const res=await fetch(apiBase()+"/scan",{
         method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({url}), signal:controller.signal
+        body:JSON.stringify({url,scan_id:scanId}), signal:controller.signal
       });
       let body=null;
       try{ body=await res.json(); }catch(_){}
@@ -563,7 +617,7 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       stopProgress();
       if(controller.signal.aborted){
         showError(controller.signal.reason==="timeout"?"Scan timed out":"Scan cancelled",
-          controller.signal.reason==="timeout"?"The scan took longer than 2 hours.":"You cancelled the scan. The server may keep working on it in the background.");
+          controller.signal.reason==="timeout"?"The scan took longer than 2 hours.":"You cancelled the scan. The server stops after the issue in hand.");
       } else {
         showError("Can't reach the server","Check your connection and run the audit again. A free server can take a minute to wake up. ("+err.message+")");
       }
@@ -572,7 +626,7 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       $("scanBtn").disabled=false; $("scanLabel").textContent="Run audit";
     }
   });
-  $("cancelBtn").addEventListener("click",()=>{ if(controller) controller.abort("user"); });
+  $("cancelBtn").addEventListener("click",()=>{ if(scanId) tell("stop"); if(controller) controller.abort("user"); });
 
   function countUp(node,to,suffix){
     if(calm.matches || !to){ node.textContent=to+suffix; return; }

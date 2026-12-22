@@ -3,7 +3,13 @@ import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
-from app.fixer.llm import LLMError, LLMQuotaExceeded, LLMUnavailable, llm_json
+from app.fixer.llm import (
+    LLMError,
+    LLMQuotaExceeded,
+    LLMUnavailable,
+    last_answered,
+    llm_json,
+)
 from app.fixer.rules import get_hint
 
 SANITY_CHECK = os.environ.get("SANITY_CHECK", "1") == "1"
@@ -46,6 +52,7 @@ class FixResult:
     fix_generation_failed: bool = False
     attribute_value: str | None = None
     failure_reason: str = ""
+    model: tuple[str, str] | None = None  # (host, model) that wrote the fix
 
 
 _FORBIDDEN_TAGS = {"script", "style", "iframe", "object", "embed", "link", "meta", "base"}
@@ -189,6 +196,7 @@ def generate_attribute_fix(
         else:
             value = _clean_attribute_value(raw_value)
         explanation = data["explanation"].strip()
+        model = last_answered()
     except LLMUnavailable:
         raise
     except LLMQuotaExceeded as e:
@@ -226,12 +234,14 @@ def generate_attribute_fix(
         llm_validated=llm_validated,
         fix_generation_failed=False,
         attribute_value=value,
+        model=model,
     )
 
 
 def generate_fix(violation_context: dict) -> FixResult:
     try:
         fix_data = llm_json(_build_fix_prompt(violation_context), FIX_SCHEMA)
+        model = last_answered()
         fix_code = fix_data["fix_code"].strip()
         explanation = fix_data["explanation"].strip()
         if not fix_code:
@@ -273,4 +283,5 @@ def generate_fix(violation_context: dict) -> FixResult:
         explanation=explanation,
         llm_validated=llm_validated,
         fix_generation_failed=False,
+        model=model,
     )

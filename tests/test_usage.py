@@ -179,6 +179,92 @@ class UsageTests(unittest.TestCase):
         self.assertIsNone(models["free"]["limit"])
         self.assertIsNone(models["free"]["remaining"])
 
+    def test_every_limit_says_how_it_is_known(self):
+        for host, model, status in (
+            ("api.groq.com", "g", 200),
+            ("api.z.ai", "glm-4.7-flash", 200),
+            ("api.kilo.ai", "free", 200),
+            ("api.kilo.ai", "free", 200),
+            ("integrate.api.nvidia.com", "n", 429),
+            ("api.cloudflare.com", "c", 200),
+            ("api.cloudflare.com", "c", 429),
+        ):
+            usage.record({"host": host, "model": model, "status": status})
+        models = {m["model"]: m for m in usage.snapshot()["models"]}
+        said = {
+            name: (models[name]["limit_note"], models[name]["limit_basis"])
+            for name in ("glm-4.7-flash", "free", "n")
+        }
+        self.assertEqual(said, {
+            "glm-4.7-flash": ("1 call at a time", "documented"),
+            "free": ("200 calls an hour", "documented"),
+            "n": ("Still unverified", "unverified"),
+        })
+        self.assertEqual(
+            models["glm-4.7-flash"]["limit_estimate"], "at least 1 calls a day"
+        )
+        self.assertEqual(
+            models["c"]["limit_estimate"],
+            "about 1 calls a day before the service said no",
+        )
+        self.assertEqual(models["free"]["seen_day"], 2)
+        self.assertEqual(models["n"]["failures"], {"limit reached": 1})
+
+    def test_counts_the_verified_fixes_of_each_model(self):
+        results = [
+            {"model": ("api.groq.com", "first"), "status": "verified"},
+            {"model": ("api.groq.com", "first"), "status": "not_verified"},
+            {"model": None, "status": "verified"},
+        ]
+        with usage.scan_run("https://example.com") as run:
+            usage.record({"host": "api.groq.com", "model": "first", "status": 200})
+            run.update(outcome="done", fixes=[
+                (*r["model"], r["status"] == "verified") for r in results if r["model"]
+            ])
+        (model,) = [m for m in usage.snapshot()["models"] if m["model"] == "first"]
+        self.assertEqual((model["fixes"], model["verified"]), (2, 1))
+        self.assertEqual([r["ok"] for r in model["recent"]], [1])
+
+    def test_a_scan_can_be_paused_resumed_and_stopped(self):
+        client = TestClient(main.app)
+        scan_id = "a" * 32
+        turns = []
+
+        def scan(url, wait_turn):
+            turns.append(wait_turn())
+            self.assertEqual(client.post(f"/scan/{scan_id}/pause").status_code, 200)
+            self.assertFalse(main._controls[scan_id].go.is_set())
+            client.post(f"/scan/{scan_id}/resume")
+            turns.append(wait_turn())
+            client.post(f"/scan/{scan_id}/stop")
+            turns.append(wait_turn())
+            return {"total_violations_found": 0, "violations_processed": 0, "results": []}
+
+        with (
+            mock.patch.object(main, "fix_page", side_effect=scan),
+            mock.patch.object(main, "assert_public_host"),
+        ):
+            answer = client.post(
+                "/scan", json={"url": "https://example.com", "scan_id": scan_id}
+            )
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(turns, [True, True, False])
+        self.assertEqual(client.post(f"/scan/{scan_id}/pause").status_code, 404)
+
+    def test_a_scan_left_paused_stops_by_itself(self):
+        control = main.ScanControl()
+        control.go.clear()
+        with mock.patch.object(main, "MAX_PAUSE_S", 0.01):
+            self.assertFalse(control.wait_turn())
+
+    def test_performance_page_and_its_files_are_served(self):
+        client = TestClient(main.app)
+        self.assertIn("All AI model performance", client.get("/models").text)
+        self.assertIn("model_tests.json", client.get("/models.js").text)
+        tests = client.get("/model_tests.json").json()
+        self.assertEqual(tests["pass_marks"], {"simple": 4, "medium": 4, "complex": 3})
+        self.assertTrue(all(m["provider"] and m["model"] for m in tests["models"]))
+
     def test_a_database_that_is_down_does_not_block_or_raise(self):
         url = "postgresql://user:pw@127.0.0.1:1/none"
         with mock.patch.dict(os.environ, {"DATABASE_URL": url}):

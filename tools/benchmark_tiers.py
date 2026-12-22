@@ -1533,6 +1533,39 @@ def probe_limits(jobs):
         json.dump(records, f, ensure_ascii=False, indent=1)
 
 
+def publish_scores(results):
+    """Put finished level scores where the "All AI model performance" page reads them."""
+    path = os.path.join(os.path.dirname(__file__), "..", "app", "static", "model_tests.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    rows = {(m["provider"], m["model"]): m for m in data["models"]}
+    changed = False
+    for result in results:
+        scores = {
+            level: tier["score"]
+            for level, tier in result.get("tiers", {}).items()
+            if level in data["pass_marks"] and tier.get("score") is not None
+        }
+        if not scores:
+            continue
+        key = (result["provider"], result["model"])
+        row = rows.setdefault(key, {
+            "provider": key[0], "model": key[1],
+            "simple": None, "medium": None, "complex": None, "seconds": None,
+        })
+        row.update(scores)
+        if row.get("recheck") in scores:
+            del row["recheck"]
+            row.pop("note", None)
+        row["seconds"] = result.get("median_seconds") or row["seconds"]
+        changed = True
+    if changed:
+        data.update(updated=time.strftime("%Y-%m-%d"), models=list(rows.values()))
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+
+
 def main():
     jobs, skipped = [], []
     passed = None
@@ -1608,6 +1641,7 @@ def main():
     with ThreadPoolExecutor(max_workers=len(queues) or 1) as pool:
         list(pool.map(run_queue, queues.values()))
     save_json(OUTPUT, {"results": list(done.values()), "not_tested": skipped})
+    publish_scores(done.values())
 
 
 if __name__ == "__main__":
