@@ -165,9 +165,14 @@
         }
         else if (startedAt !== null) {
             setMode("done");
+            // a test that ended after this task began and asked no model at all
+            const run = u.runs[0];
+            const unused = !!run && run.at + run.seconds >= startedAt && !run.models.length;
             say("usageNow", answered
                 ? "Last model used: " + fullName(answered)
-                : "No model answered during this task.");
+                : unused
+                    ? "No model was needed for this task."
+                    : "No model answered during this task.");
             showStats(u, answered);
         }
         else {
