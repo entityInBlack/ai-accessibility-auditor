@@ -40,6 +40,7 @@ def _isolate_config(case, env=None):
         mock.patch.object(llm, "_LOADED_FROM_FILE", {}),
         mock.patch.dict("os.environ", env or {}),
         mock.patch.dict(llm._cooling_until, clear=True),
+        mock.patch.dict(llm._refusals, clear=True),
     ):
         patcher.start()
         case.addCleanup(patcher.stop)
@@ -88,6 +89,7 @@ class LLMRetryTests(unittest.TestCase):
         self.sleep.assert_called_once()
 
     def test_gives_up_after_max_attempts(self):
+        os.environ["LLM_FALLBACK_MODELS"] = "none"
         with (
             mock.patch("requests.post", return_value=_resp(503)) as post,
             self.assertRaises(llm.LLMError),
@@ -159,6 +161,44 @@ class LLMFallbackTests(unittest.TestCase):
             llm.llm_chat("p")
         self.assertEqual(post.call_count, 5)
 
+    def test_every_model_gets_a_turn_before_any_is_tried_again(self):
+        os.environ["LLM_MODEL"] = "m0"
+        os.environ["LLM_FALLBACK_MODELS"] = "m1,m2,m3,m4,m5"
+        clock = [1000.0]
+        seen = []  # the payload is reused between calls, so note each model now
+
+        def post(*args, **kwargs):
+            seen.append(kwargs["json"]["model"])
+            clock[0] += 6  # the first cool-downs end before the list does
+            return _resp(200, OK_BODY) if seen[-1] == "m5" else _resp(429)
+
+        with (
+            mock.patch.object(llm.time, "monotonic", lambda: clock[0]),
+            mock.patch("requests.post", side_effect=post),
+        ):
+            llm.llm_chat("p")
+        self.assertEqual(seen, ["m0", "m1", "m2", "m3", "m4", "m5"])
+
+    def test_model_that_keeps_refusing_is_left_alone_longer(self):
+        os.environ["LLM_MODEL"] = "m0"
+        os.environ["LLM_FALLBACK_MODELS"] = "m1"
+        clock = [1000.0]
+        seen = []
+
+        def post(*args, **kwargs):
+            seen.append(kwargs["json"]["model"])
+            return _resp(200, OK_BODY) if seen[-1] == "m1" else _resp(429)
+
+        with (
+            mock.patch.object(llm.time, "monotonic", lambda: clock[0]),
+            mock.patch("requests.post", side_effect=post),
+        ):
+            for at in (1000.0, 1015.0, 1030.0):
+                clock[0] = at
+                llm.llm_chat("p")
+        # refused at 0 s (10 s rest) and at 15 s (20 s rest): not asked at 30 s
+        self.assertEqual(seen, ["m0", "m1", "m0", "m1", "m1"])
+
     def test_fallbacks_can_be_turned_off(self):
         os.environ["LLM_FALLBACK_MODELS"] = "none"
         self.assertEqual(llm._models(llm._base_url()), ["openai/gpt-oss-120b"])
@@ -226,6 +266,35 @@ class LLMProviderTests(unittest.TestCase):
     def test_a_bad_main_key_is_still_reported(self):
         with self.assertRaises(llm.LLMUnavailable):
             self._run([_resp(401)])
+
+    def test_a_busy_main_model_hands_over_at_once(self):
+        _, calls = self._run([_resp(503), _resp(200, OK_BODY)])
+        self.assertEqual([c[2] for c in calls], ["openai/gpt-oss-20b", "g1"])
+
+    def test_a_silent_main_model_hands_over(self):
+        for error in (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            with self.subTest(error=error.__name__):
+                llm._cooling_until.clear()
+                with mock.patch(
+                    "requests.post", side_effect=[error(), _resp(200, OK_BODY)]
+                ) as post:
+                    llm.llm_chat("p")
+                self.assertEqual(post.call_args.kwargs["json"]["model"], "g1")
+
+    def test_main_model_error_is_kept_when_every_backup_fails_too(self):
+        models = []
+
+        def post(*args, **kwargs):  # the payload is reused, so copy the name now
+            models.append(kwargs["json"]["model"])
+            return _resp(503)
+
+        with (
+            mock.patch("requests.post", side_effect=post),
+            self.assertRaisesRegex(llm.LLMError, "HTTP 503") as raised,
+        ):
+            llm.llm_chat("p")
+        self.assertNotIsInstance(raised.exception, llm.LLMQuotaExceeded)
+        self.assertEqual(models[:3], ["openai/gpt-oss-20b", "g1", "r1"])
 
     def test_a_backup_works_without_a_main_key(self):
         os.environ.pop("LLM_API_KEY")

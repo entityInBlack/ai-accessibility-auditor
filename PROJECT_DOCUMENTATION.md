@@ -129,7 +129,7 @@ Deliver, for any public page, a report in which every suggested fix has been app
 | FR-23 | The system shall return `502` with a generic message when the LLM provider is unreachable, misconfigured, or rejects the API key, and shall not include the provider's detail in the response body. |
 | FR-24 | The system shall serve the web UI at `GET /` and a health response `{"status": "ok"}` at `GET /health`. |
 | FR-25 | The system shall read `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` and `LLM_TIMEOUT` from the environment at call time, so that a `.env` file created or edited after the process started takes effect without a restart. |
-| FR-26 | The system shall retry an LLM call up to 3 times on `429`, `500`, `502`, `503` and `504`, honoring `Retry-After` and capping the wait at 10 s, and shall not retry a `401` or `403`. |
+| FR-26 | The system shall move to the next configured model when the current one is rate limited, busy (`500`, `502`, `503`, `504`), times out or cannot be reached. Within one request, every ready model shall get a turn before one that already failed is tried again. A rate limit that names no `Retry-After` shall rest the model for 10 s, doubling up to 60 s while it keeps refusing. With no other model ready, it shall retry up to 3 times on `429`, `500`, `502`, `503` and `504`, honoring `Retry-After` and capping the wait at 10 s. It shall not retry a `401` or `403` from the main model. |
 | FR-27 | The system shall send images to the provider as `image_url` content parts carrying a base64 data URL, and shall send a plain-text prompt when there are no images. |
 | FR-28 | The system shall save one JSON report per site to `results/<sanitized-host>.json` when run through `run_batch_scan.py`. |
 
@@ -138,7 +138,7 @@ Deliver, for any public page, a report in which every suggested fix has been app
 | Area | Requirement |
 | --- | --- |
 | Performance | A page load is abandoned after `PAGE_LOAD_TIMEOUT_S` seconds (default 120); a scan stops processing new elements after `SCAN_TIME_BUDGET_S` seconds (default 240); at most 20 elements are processed per scan. |
-| Reliability | LLM calls retry 3 times on rate-limit and transient 5xx responses with a capped backoff; a failed verification rescan degrades to `not_verified` instead of a wrong `verified`; one unprocessable element does not abort the scan. |
+| Reliability | LLM calls move to the next model on rate limits, transient 5xx responses and timeouts, and retry 3 times with a capped backoff when no other model is ready; a failed verification rescan degrades to `not_verified` instead of a wrong `verified`; one unprocessable element does not abort the scan. |
 | Security | The target URL is resolved and rejected unless every address is globally routable, and every request the page makes is checked by the same guard; the LLM's returned HTML is parsed and rejected if it contains script-like tags, event handlers, or `javascript:` URLs; error responses carry generic messages and details go to the server log only. |
 | Privacy | The system stores nothing: no database, no scan history, no per-user data. The LLM provider receives the violating element's HTML, a short slice of its surrounding context, and the axe rule metadata for that element. |
 | Scalability | One process, `MAX_CONCURRENT_SCANS` concurrent scans (default 2). Horizontal scaling is out of scope for v1. |
@@ -226,7 +226,7 @@ Errors use one shape: `{"error": "..."}`. Status codes: `422` (malformed URL, no
 
 | Service | Used for | When it fails |
 | --- | --- | --- |
-| Groq (or any OpenAI-compatible `/chat/completions` endpoint) | Proposing fix values and self-checking them | `502` with a generic message; the scan aborts. Retries cover `429` and transient 5xx; `401`/`403` fail immediately. |
+| Groq (or any OpenAI-compatible `/chat/completions` endpoint) | Proposing fix values and self-checking them | `502` with a generic message; the scan aborts. Rate limits, transient 5xx and timeouts move to the next model, or are retried when none is ready; `401`/`403` from the main model fail immediately. |
 | The audited website | The page under test | A page that does not load in time gives `504`; a page that loads but is a bot-block or error page is audited as if it were real (a known v1 limitation). |
 | DNS resolver | Resolving the target hostname | Unresolvable host → `422` "The host could not be resolved." |
 
@@ -307,7 +307,7 @@ Failure note: a failed verification rescan is reported as `not_verified` with `d
 ### Flow 2 — LLM fix generation (synchronous, 60 s per call)
 
 1. `app/fixer/generator.py` builds the prompt from the rule help, WCAG criterion, failure summary, the element's HTML, and the surrounding context.
-2. `app/fixer/llm.py` reads the configuration from the environment, posts to `<base_url>/chat/completions`, and retries up to 3 times on `429` or transient 5xx, honoring `Retry-After` up to 10 s.
+2. `app/fixer/llm.py` reads the configuration from the environment, posts to `<base_url>/chat/completions`, and on `429`, transient 5xx or a timeout moves to the next configured model; with none ready it retries up to 3 times, honoring `Retry-After` up to 10 s.
 3. The response is parsed as JSON against the requested schema.
 4. The output is validated: HTML safety for element mode, value cleanup for attribute mode, the `decorative` sentinel mapped to `alt=""`.
 5. Unless `SANITY_CHECK=0`, a second call asks whether the fix plausibly resolves the issue; the answer becomes `llm_validated`.
@@ -426,4 +426,4 @@ Done when: `pytest` reports 51 passing tests, `ruff check .` reports no findings
 | 4 | Should a failed verification rescan be reported as a distinct status rather than `not_verified`? | Today "could not check" and "checked and failed" share a status, and only the `detail` field distinguishes them. |
 | 5 | Should the vision path be enabled? | `SUPPORTS_IMAGES = False` keeps alt text context-based; enabling it needs a multimodal provider and a cost decision. |
 | 6 | Is a job queue with progress streaming needed before real users? | The current design holds one HTTP request open for the whole scan, which a reverse proxy with a short timeout will cut off. |
-| 7 | Should the project live in a public repository as-is? | The `.env` template and the batch helper expose the default provider and a sample site list; `handoff.md`, `taskleft.md` and `taskcompleted.md` are working files that would need a decision before publishing. |
+| 7 | Should the project live in a public repository as-is? | The `.env` template and the batch helper expose the default provider and a sample site list; `handoff.md`, `taskleft.md` and `task-completed.md` are working files that would need a decision before publishing. |

@@ -30,6 +30,8 @@
 | **Kilo Gateway** ✅ | IP প্রতি ২০০/ঘণ্টা | **key-ই লাগে না** | পেজে বলা নেই; কিছু ফ্রি model ডেটা সংগ্রহ চায় 📄 | বাধা উল্লেখ নেই | সাইনআপ ছাড়া অনেক model |
 | **Requesty** 📄 | সব ফ্রি model মিলিয়ে ২০/মিনিট, ২০০/দিন | পেজে বলা নেই | পেজে বলা নেই | বাধা উল্লেখ নেই | এক key-তে কয়েকটা বড় model |
 
+**কোনটায় API key লাগে আর কোনটায় লাগে না:** [FREE_AI_API_KEY_LIST.md](FREE_AI_API_KEY_LIST.md)
+
 ### আপনার ডেটা কে কী করে (ব্যবহারের আগে দেখে নিন)
 
 | সেবা | আপনার পাঠানো ডেটার কী হয় |
@@ -164,6 +166,8 @@ Base URL `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1`
 Base URL `https://api.kilo.ai/api/gateway`
 
 পরীক্ষায় `nvidia/nemotron-3.5-super-vl:free` ও `kilo-auto/free` উত্তর দিয়েছে, `z-ai/glm-5.3:free` তখন `429` দিয়েছে। `:free` model-গুলোর তালিকা অনেকটা OpenRouter-এর মতো। কোম্পানিটি Anaconda কিনে নিয়েছে বলে পেজে লেখা।
+
+২০২৬-১২-২৩: Kilo-তে `z-ai/glm-5.3:free` এখন `404` ("currently unavailable") দেয়, তাই অ্যাপের Kilo তালিকা থেকে সরানো হয়েছে।
 
 ### Requesty 📄
 Base URL `https://router.requesty.ai/v1` · key: <https://requesty.ai>

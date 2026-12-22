@@ -116,7 +116,7 @@ A fix can also carry `needs_review: true` when it embeds an assumption worth a h
 - At most 20 violating elements are processed per scan, most severe first. The full count is still reported as `total_violations_found`.
 - A scan stops processing new elements after `SCAN_TIME_BUDGET_S` seconds (default 240).
 - At most `MAX_CONCURRENT_SCANS` scans run at once (default 2); extra requests get HTTP 429.
-- LLM calls retry up to 3 times on transient server errors. A rate-limited model is swapped at once for the next one in `LLM_FALLBACK_MODELS` and left alone until its `Retry-After` time has passed. When every model is used up, the affected fixes say so in their `detail`.
+- A model that is rate limited, busy (500, 502, 503, 504), silent past `LLM_TIMEOUT` or unreachable is swapped at once for the next one in the list and left alone for a while (until `Retry-After` for a rate limit; if the server names no time, 10 s, doubling up to 60 s while it keeps refusing). Within one request, every ready model gets a turn before one that already failed is tried again. With no other model ready, the call is retried up to 3 times on rate limits and transient server errors. When every model is used up, the affected fixes say so in their `detail`.
 - The verification rescan is scoped to the single element that was fixed, so a fix is judged on its own element rather than on axe's description of it. A rescan that cannot be completed is reported as `not_verified`, never as `verified`.
 
 ---
@@ -269,7 +269,7 @@ Set these in `.env` (local) or through `env_file` (Docker). Only `LLM_API_KEY` i
 | `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Any OpenAI-compatible host (OpenRouter, Cerebras, Fireworks, and others) |
 | `LLM_MODEL` | `openai/gpt-oss-20b` | Model id for your provider |
 | `LLM_TIMEOUT` | `60` | Seconds before an LLM call is considered failed |
-| `LLM_FALLBACK_MODELS` | `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b` on Groq, none elsewhere | Models to switch to, in order, when the current one is rate limited. Comma-separated; `none` turns switching off |
+| `LLM_FALLBACK_MODELS` | `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b` on Groq, none elsewhere | Models to switch to, in order, when the current one is rate limited, busy or not answering. Comma-separated; `none` turns switching off |
 | `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, `SAMBANOVA_API_KEY`, `ZAI_API_KEY`, `NVIDIA_API_KEY`, `REQUESTY_API_KEY` | unset | Backup providers, tried in this order once the models above are used up. Each has a matching `*_MODELS` list. See [ALL_FREE_AI_MODEL_INTEGRATION.md](ALL_FREE_AI_MODEL_INTEGRATION.md) |
 | `KEYLESS_PROVIDERS` | unset | `ovh`, `kilo` or both: backup services that need no key, tried last. Page content is sent to them |
 | `SANITY_CHECK` | `1` | Set to `0` to skip the second (self-check) LLM call per violation |

@@ -296,7 +296,7 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     $("scanBtn").disabled=true; $("scanBtn").textContent="Scanning…";
     startProgress();
     controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort("timeout"),10*60*1000);
+    const timeout=setTimeout(()=>controller.abort("timeout"),130*60*1000); // above the server's 2 h budget
     try{
       const res=await fetch(apiBase()+"/scan",{
         method:"POST", headers:{"Content-Type":"application/json"},
@@ -319,7 +319,7 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       stopProgress();
       if(controller.signal.aborted){
         showError(controller.signal.reason==="timeout"?"Scan timed out":"Scan cancelled",
-          controller.signal.reason==="timeout"?"The scan took longer than 10 minutes.":"You cancelled the scan. The server may keep working on it in the background.");
+          controller.signal.reason==="timeout"?"The scan took longer than 2 hours.":"You cancelled the scan. The server may keep working on it in the background.");
       } else {
         showError("Can't reach the API","Is the server running? Start it with: uvicorn app.main:app --reload. ("+err.message+")");
       }

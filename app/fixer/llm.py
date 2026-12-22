@@ -87,7 +87,7 @@ _KEYLESS_PROVIDERS = (
         (
             "upstage/solar-mini-4-5-free,"
             "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,"
-            "kilo-auto/free,nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free"
+            "kilo-auto/free,nvidia/nemotron-3.5-super-vl:free"
         ),
     ),
 )
@@ -108,6 +108,8 @@ logger = logging.getLogger("accesspilot")
 
 # (base URL, model) -> time.monotonic() after which it may be tried again.
 _cooling_until: dict[tuple[str, str], float] = {}
+# (base URL, model) -> rate limits in a row that did not say when to come back.
+_refusals: dict[tuple[str, str], int] = {}
 
 SUPPORTS_IMAGES = False
 
@@ -206,7 +208,11 @@ def _cool_down(route: _Route, response: requests.Response | None) -> None:
         try:
             wait = float(response.headers.get("Retry-After", ""))
         except ValueError:
-            wait = _MAX_BACKOFF_S
+            # A used-up daily limit looks like a short one, so rest longer each
+            # time, but never so long that waiting is no longer worth it.
+            key = (route.base_url, route.model)
+            _refusals[key] = _refusals.get(key, 0) + 1
+            wait = min(_MAX_BACKOFF_S * 2 ** (_refusals[key] - 1), _WORTH_WAITING_S)
     elif status in (401, 402, 403, 404):  # bad key or removed model
         wait = _BROKEN_S
     else:  # unreachable, server error, or a request it could not handle
@@ -221,18 +227,31 @@ def _ready_at(route: _Route) -> float:
     return _cooling_until.get((route.base_url, route.model), 0.0)
 
 
-def _pick_route(routes: list[_Route]) -> _Route:
-    """Return the first usable route, waiting briefly if none is usable yet."""
+def _pick_route(
+    routes: list[_Route], failed: frozenset[_Route] | set[_Route] = frozenset()
+) -> _Route:
+    """Return the first usable route, waiting briefly if none is usable yet.
+
+    A route that already failed for this request waits until every other usable
+    one has had its turn, so a short limit on the first models can't keep the
+    later ones from ever being tried.
+    """
     now = time.monotonic()
-    for route in routes:
-        if _ready_at(route) <= now:
-            return route
+    ready = [route for route in routes if _ready_at(route) <= now]
+    if ready:
+        return next((route for route in ready if route not in failed), ready[0])
     soonest = min(routes, key=_ready_at)
     wait = _ready_at(soonest) - now
     if wait > _WORTH_WAITING_S:
         raise LLMQuotaExceeded(QUOTA_MESSAGE)
     time.sleep(min(wait, _MAX_BACKOFF_S))
     return soonest
+
+
+def _backup_ready(routes: list[_Route]) -> bool:
+    """Whether a model other than the main one can be tried right now."""
+    now = time.monotonic()
+    return any(not r.primary and _ready_at(r) <= now for r in routes)
 
 
 def _backoff_seconds(response: requests.Response, attempt: int) -> float:
@@ -273,8 +292,9 @@ def llm_chat(
 
     attempt = 1
     set_aside = 0
+    failed: set[_Route] = set()
     while True:
-        route = _pick_route(routes)
+        route = _pick_route(routes, failed)
         payload["model"] = route.model
         try:
             response = requests.post(
@@ -288,7 +308,10 @@ def llm_chat(
                 timeout=_timeout(),
             )
         except requests.exceptions.RequestException as e:
-            if route.primary:
+            silent = isinstance(
+                e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
+            )
+            if route.primary and not (silent and _backup_ready(routes)):
                 if isinstance(e, requests.exceptions.ConnectionError):
                     raise LLMUnavailable(f"Can't reach {route.base_url}: {e}") from e
                 raise LLMError(f"LLM request failed: {e}") from e
@@ -296,10 +319,15 @@ def llm_chat(
 
         status = 0 if response is None else response.status_code
         if 200 <= status < 300:
+            _refusals.pop((route.base_url, route.model), None)
             break
-        # A problem with the main model is reported; only a rate limit moves
-        # on. A backup model that fails for any reason is skipped.
-        if route.primary and status != 429:
+        # A rate limit, a silent server or a busy one moves on to a backup that
+        # is ready. Any other problem with the main model is reported. A backup
+        # model that fails for any reason is skipped.
+        hand_over = status in (0, 429) or (
+            status in _RETRY_STATUSES and _backup_ready(routes)
+        )
+        if route.primary and not hand_over:
             if status in (401, 403):
                 raise LLMUnavailable(
                     f"Provider rejected the API key ({status}). "
@@ -312,6 +340,7 @@ def llm_chat(
             raise LLMError(f"LLM request failed: HTTP {status}")
 
         _cool_down(route, response)
+        failed.add(route)
         set_aside += 1
         if set_aside >= len(routes) + LLM_MAX_ATTEMPTS - 1:
             raise LLMQuotaExceeded(QUOTA_MESSAGE)
