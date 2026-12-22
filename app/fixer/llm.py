@@ -2,8 +2,10 @@ import json
 import logging
 import os
 import time
+import uuid
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import urlparse
 
 import requests
 from dotenv import dotenv_values, load_dotenv
@@ -112,6 +114,10 @@ _cooling_until: dict[tuple[str, str], float] = {}
 _refusals: dict[tuple[str, str], int] = {}
 
 SUPPORTS_IMAGES = False
+
+# Set by the application to be told about every attempt (see app/usage.py).
+# It gets plain facts only: never a key, a full URL or any prompt text.
+on_call = None
 
 
 class LLMError(Exception):
@@ -262,6 +268,55 @@ def _backoff_seconds(response: requests.Response, attempt: int) -> float:
     return min(max(wait, 0.0), _MAX_BACKOFF_S)
 
 
+def route_states() -> list[dict]:
+    """Every configured model and how long it is still resting."""
+    now = time.monotonic()
+    return [
+        {
+            "host": urlparse(r.base_url).hostname or "",
+            "model": r.model,
+            "resting_seconds": max(0, round(_ready_at(r) - now)),
+        }
+        for r in _routes()
+    ]
+
+
+def _report(
+    route: _Route,
+    request_id: str,
+    started: float,
+    response: requests.Response | None,
+    error: Exception | None,
+) -> None:
+    """Tell on_call about one attempt. Must never break the request itself."""
+    if on_call is None:
+        return
+    try:
+        answered_by = limit = remaining = None
+        status = 0
+        if response is not None:
+            status = response.status_code
+            limit = response.headers.get("x-ratelimit-limit-requests")
+            remaining = response.headers.get("x-ratelimit-remaining-requests")
+            if 200 <= status < 300:
+                answered_by = response.json().get("model")
+        on_call(
+            {
+                "request": request_id,
+                "host": urlparse(route.base_url).hostname or "",
+                "model": route.model,
+                "status": status,
+                "timed_out": isinstance(error, requests.exceptions.Timeout),
+                "seconds": round(time.monotonic() - started, 2),
+                "limit": limit,
+                "remaining": remaining,
+                "answered_by": answered_by,
+            }
+        )
+    except Exception:
+        logger.warning("Could not record a model call", exc_info=True)
+
+
 def llm_chat(
     prompt: str, schema: dict | None = None, images: list[str] | None = None
 ) -> str:
@@ -293,9 +348,11 @@ def llm_chat(
     attempt = 1
     set_aside = 0
     failed: set[_Route] = set()
+    request_id = uuid.uuid4().hex[:8]
     while True:
         route = _pick_route(routes, failed)
         payload["model"] = route.model
+        started = time.monotonic()
         try:
             response = requests.post(
                 f"{route.base_url}/chat/completions",
@@ -308,6 +365,7 @@ def llm_chat(
                 timeout=_timeout(),
             )
         except requests.exceptions.RequestException as e:
+            _report(route, request_id, started, None, e)
             silent = isinstance(
                 e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
             )
@@ -316,6 +374,8 @@ def llm_chat(
                     raise LLMUnavailable(f"Can't reach {route.base_url}: {e}") from e
                 raise LLMError(f"LLM request failed: {e}") from e
             response = None
+        else:
+            _report(route, request_id, started, response, None)
 
         status = 0 if response is None else response.status_code
         if 200 <= status < 300:

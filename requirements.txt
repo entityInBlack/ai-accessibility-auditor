@@ -6,3 +6,4 @@ pillow
 fastapi
 pydantic
 uvicorn[standard]
+psycopg[binary]

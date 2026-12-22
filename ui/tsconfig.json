@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2019",
+    "lib": ["ES2019", "DOM"],
+    "strict": true,
+    "newLine": "lf",
+    "outDir": "../app/static"
+  },
+  "files": ["usage.ts"]
+}

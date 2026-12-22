@@ -1,0 +1,128 @@
+import json
+import os
+import time
+import unittest
+from unittest import mock
+
+import requests
+from fastapi.testclient import TestClient
+
+from app import main, usage
+from app.fixer import llm
+
+CLOUDFLARE = "https://api.cloudflare.com/client/v4/accounts/secret-account/ai/v1"
+
+
+def _reply(status, body=None, headers=None):
+    response = mock.Mock(status_code=status, headers=headers or {})
+    response.json.return_value = body or {
+        "choices": [{"message": {"content": "hi"}}],
+        "model": "real-model",
+    }
+    return response
+
+
+class UsageTests(unittest.TestCase):
+    def setUp(self):
+        usage._events.clear()
+        llm._cooling_until.clear()
+        llm._refusals.clear()
+        routes = [
+            llm._Route(llm._DEFAULT_BASE_URL, "gsk-secret-key", "first", True),
+            llm._Route(CLOUDFLARE, "cf-secret-token", "second", False),
+        ]
+        for patcher in (
+            mock.patch.dict(os.environ, {"DATABASE_URL": ""}),
+            mock.patch.object(llm, "_routes", return_value=routes),
+            mock.patch.object(llm, "on_call", usage.record),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _chat_after_a_refusal(self):
+        replies = [
+            _reply(429),
+            _reply(200, headers={
+                "x-ratelimit-limit-requests": "1000",
+                "x-ratelimit-remaining-requests": "998",
+            }),
+        ]
+        with mock.patch.object(requests, "post", side_effect=replies):
+            llm.llm_chat("private page text")
+
+    def test_counts_each_attempt_and_the_switch(self):
+        self._chat_after_a_refusal()
+        data = usage.snapshot()
+        models = {m["model"]: m for m in data["models"]}
+        self.assertEqual(models["first"]["failed_day"], 1)
+        self.assertEqual(models["second"]["ok_day"], 1)
+        self.assertEqual(
+            (models["second"]["remaining"], models["second"]["limit"]), (998, 1000)
+        )
+        self.assertGreater(models["first"]["resting_seconds"], 0)
+        self.assertEqual(data["current"]["model"], "second")
+        self.assertEqual(data["current"]["answered_by"], "real-model")
+        switch = data["switches"][0]
+        self.assertEqual(
+            (switch["from"], switch["to"], switch["reason"]),
+            ("Groq · first", "Cloudflare · second", "limit reached"),
+        )
+
+    def test_the_answer_holds_no_key_address_or_prompt(self):
+        self._chat_after_a_refusal()
+        response = TestClient(main.app).get("/usage")
+        self.assertEqual(response.status_code, 200)
+        text = json.dumps(response.json())
+        for secret in ("secret", "private page text", "https://"):
+            self.assertNotIn(secret, text)
+
+    def test_timeout_is_counted(self):
+        with mock.patch.object(
+            requests, "post",
+            side_effect=[requests.exceptions.Timeout(), _reply(200)],
+        ):
+            llm.llm_chat("x")
+        outcomes = [e["outcome"] for e in usage._events]
+        self.assertEqual(outcomes, ["timed out", "ok"])
+
+    def test_a_failing_counter_does_not_fail_the_call(self):
+        with (
+            mock.patch.object(llm, "on_call", side_effect=RuntimeError("boom")),
+            mock.patch.object(requests, "post", return_value=_reply(200)),
+        ):
+            self.assertEqual(llm.llm_chat("x"), "hi")
+
+    def test_documented_limit_counts_down(self):
+        for _ in range(3):
+            usage.record({"host": "openrouter.ai", "model": "a:free", "status": 200})
+        usage.record({"host": "openrouter.ai", "model": "b:free", "status": 429})
+        models = {m["model"]: m for m in usage.snapshot()["models"]}
+        self.assertEqual(models["a:free"]["limit"], 50)
+        self.assertEqual(models["a:free"]["remaining"], 46)  # shared by both
+        self.assertEqual(
+            models["b:free"]["limit_source"], "documented, shared by this service"
+        )
+
+    def test_unknown_limit_stays_unknown(self):
+        usage.record({"host": "api.kilo.ai", "model": "free", "status": 200})
+        models = {m["model"]: m for m in usage.snapshot()["models"]}
+        self.assertIsNone(models["free"]["limit"])
+        self.assertIsNone(models["free"]["remaining"])
+
+    def test_a_database_that_is_down_does_not_block_or_raise(self):
+        url = "postgresql://user:pw@127.0.0.1:1/none"
+        with mock.patch.dict(os.environ, {"DATABASE_URL": url}):
+            started = time.monotonic()
+            usage.record({"host": "api.groq.com", "model": "m", "status": 200})
+            self.assertLess(time.monotonic() - started, 1)
+            data = usage.snapshot()
+        self.assertEqual(data["models"][0]["calls_day"], 1)
+
+    def test_page_script_is_served(self):
+        response = TestClient(main.app).get("/usage.js")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("usageRows", response.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

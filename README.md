@@ -125,9 +125,11 @@ A fix can also carry `needs_review: true` when it embeds an assumption worth a h
 
 ```
 app/
-  main.py               FastAPI app: GET /, GET /health, POST /scan
+  main.py               FastAPI app: GET /, GET /health, GET /usage, POST /scan
   security.py           SSRF guard (public-address check)
-  static/index.html     Web UI (single file, served at /)
+  usage.py              Counts AI calls (memory, and Postgres when DATABASE_URL is set)
+  static/index.html     Web UI, served at /
+  static/usage.js       Compiled from ui/usage.ts
   fixer/
     fixer.py            The pipeline: load, scan, fix, verify, report
     rules.py            Registry: which axe rule uses which strategy, plus hints
@@ -277,6 +279,7 @@ Set these in `.env` (local) or through `env_file` (Docker). Only `LLM_API_KEY` i
 | `MAX_CONCURRENT_SCANS` | `2` | Scans allowed to run at once before the API answers 429 |
 | `PAGE_LOAD_TIMEOUT_S` | `120` | Seconds the target page has to load before the scan gives up with a 504 |
 | `SCAN_TIME_BUDGET_S` | `240` | Seconds after which a scan stops processing further elements |
+| `DATABASE_URL` | unset | Postgres connection string (for example a free Neon database). Keeps the "AI models" counts and call log across restarts. Unset means memory only |
 | `CHROMIUM_NO_SANDBOX` | unset | Set to `1` to launch Chromium with `--no-sandbox`. The Dockerfile sets this; leave it unset on a normal local machine. |
 
 Never commit your `.env` file. It is already listed in `.gitignore` and `.dockerignore`.
@@ -290,6 +293,9 @@ Never commit your `.env` file. It is already listed in `.gitignore` and `.docker
 - Results show summary counts, then one card per violation with the rule, WCAG criterion, severity, fix status, the original HTML, the suggested fix, and the explanation.
 - Filter by fix status or severity, copy any code block, and download the whole report as JSON.
 - Light and dark themes are supported.
+- The **AI models** section shows which model answered last, calls and average time per model, how many requests are left where that is known (from the service's response headers, or from documented daily limits; otherwise "unknown"), every switch from one model to another, and a log of the latest calls. It counts calls made by this app only.
+
+The section is written in TypeScript (`ui/usage.ts`) and compiled to `app/static/usage.js`, which is committed, so running the app needs no Node. To rebuild it after a change: `npx -p typescript tsc -p ui`.
 
 ---
 
@@ -302,6 +308,10 @@ Interactive documentation is available at `/docs` while the server is running.
 ```json
 {"status": "ok"}
 ```
+
+### `GET /usage`
+
+What the "AI models" section shows, as JSON: `storage`, `current`, `models`, `switches` and `log`. It holds service and model names, times, results and counts; never a key, an address or page text. It needs no sign-in.
 
 ### `POST /scan`
 

@@ -170,6 +170,7 @@ Not applicable: the system has no database and no persistent entities. A scan's 
 | --- | --- | --- | --- |
 | `GET` | `/` | Serve the web UI | `200` + the static HTML page |
 | `GET` | `/health` | Liveness check | `200` + `{"status": "ok"}` |
+| `GET` | `/usage` | Which AI models were used, calls, time taken, limit left and switches | `200` + JSON; no key, URL or page text |
 | `POST` | `/scan` | Run the full scan/fix/verify pipeline | `200` + the report object |
 
 Request body: `{"url": "https://example.com"}`. Report shape:
@@ -284,6 +285,7 @@ Arrows show who calls whom. The whole service is one process (one container) wit
 | `app/fixer/rules.py` | Registry mapping each axe rule to a strategy, a deterministic fixer, and a prompt hint; the WCAG contrast maths | Called by `app.fixer.fixer` and `app.fixer.generator` |
 | `app/fixer/generator.py` | Builds prompts, calls the model, validates and cleans the output | `app.fixer.llm`, `app.fixer.rules` |
 | `app/fixer/llm.py` | OpenAI-compatible chat client: config lookup, retries, backoff, JSON parsing, image parts | The LLM provider |
+| `app/usage.py` | Counts each AI call in memory, and in Postgres when `DATABASE_URL` is set; serves `GET /usage` | `app/fixer/llm.py`, Postgres |
 | `app/fixer/wcag.py` | Maps axe tags (`wcag143`) to dotted WCAG criteria (`1.4.3`) | Called by `app.fixer.fixer` |
 | `app/static/index.html` | The web UI: form, progress, results, filters, export, themes | The API over `fetch` |
 | `run_batch_scan.py` | Batch helper: posts a list of sites to the running API and saves the reports | The API |
@@ -332,6 +334,7 @@ One repo, two entry points: the API and UI (`app/main.py`, started with `uvicorn
 ```text
 app/
 ├── main.py               # FastAPI app: GET /, GET /health, POST /scan, error mapping
+├── usage.py             # AI call counts for the "AI models" part of the page
 ├── security.py           # SSRF guard: DNS resolve + public-address check
 ├── static/index.html     # Web UI (single file: form, progress, results, filters, themes)
 └── fixer/

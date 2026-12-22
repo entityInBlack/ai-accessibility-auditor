@@ -130,6 +130,18 @@ pre{margin:0;padding:12px;overflow-x:auto;color:var(--code-text);font:.82rem/1.5
 footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 [hidden]{display:none!important}
+
+.usage{margin:26px 0 0;padding:18px}
+.usage h2{margin:0;font-size:1.4rem}
+.usage h3{margin:18px 0 6px;font-size:1.05rem}
+.usage-now{font-weight:700;word-break:break-word}
+.tbl{overflow-x:auto}
+.tbl table{width:100%;border-collapse:collapse;font-size:.86rem}
+.tbl th,.tbl td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid var(--border)}
+.tbl tbody th{font-weight:600;min-width:220px;word-break:break-word}
+.usage-switches{margin:0;padding-left:20px;font-size:.88rem;max-height:220px;overflow-y:auto}
+.usage details{margin-top:14px}
+.usage summary{cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
@@ -208,6 +220,36 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       </div>
       <div class="sr" aria-live="polite" id="countLive"></div>
       <div class="list" id="list"></div>
+    </section>
+
+    <section class="card usage" id="usage" aria-labelledby="usageHeading">
+      <div class="summary-head">
+        <div>
+          <h2 id="usageHeading">AI models</h2>
+          <p class="hint" id="usageNote">Loading…</p>
+        </div>
+        <button class="icon-btn" id="usageRefresh" type="button">Refresh</button>
+      </div>
+      <p class="usage-now" id="usageNow"></p>
+      <div class="tbl" tabindex="0" role="region" aria-label="Models table">
+        <table>
+          <caption class="sr">Calls, speed and limit for each AI model</caption>
+          <thead><tr><th scope="col">Service · model</th><th scope="col">Calls, 24 h</th><th scope="col">Calls, 7 days</th><th scope="col">Average time</th><th scope="col">Requests left</th><th scope="col">State</th></tr></thead>
+          <tbody id="usageRows"></tbody>
+        </table>
+      </div>
+      <h3>Switches</h3>
+      <ul class="usage-switches" id="usageSwitches"></ul>
+      <details>
+        <summary>Call log (latest 50)</summary>
+        <div class="tbl" tabindex="0" role="region" aria-label="Call log table">
+          <table>
+            <caption class="sr">Latest AI calls</caption>
+            <thead><tr><th scope="col">Time</th><th scope="col">Service · model</th><th scope="col">Took</th><th scope="col">Result</th></tr></thead>
+            <tbody id="usageLog"></tbody>
+          </table>
+        </div>
+      </details>
     </section>
   </main>
 
@@ -418,5 +460,6 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
   });
 })();
 </script>
+<script src="/usage.js" defer></script>
 </body>
 </html>

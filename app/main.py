@@ -10,11 +10,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, field_validator
 
+from app import usage
+from app.fixer import llm
 from app.fixer.fixer import ScanTimeout, fix_page
 from app.fixer.llm import LLMUnavailable
 from app.security import SSRFBlocked, assert_public_host
 
 logger = logging.getLogger("accesspilot")
+llm.on_call = usage.record
 
 app = FastAPI(
     title="AccessPilot",
@@ -80,6 +83,17 @@ def index():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/usage")
+def model_usage():
+    """Which AI models were used, how often, how fast and what is left."""
+    return usage.snapshot()
+
+
+@app.get("/usage.js", include_in_schema=False)
+def usage_script():
+    return FileResponse(STATIC_DIR / "usage.js", media_type="text/javascript")
 
 
 @app.post("/scan")
