@@ -268,6 +268,22 @@ def _backoff_seconds(response: requests.Response, attempt: int) -> float:
     return min(max(wait, 0.0), _MAX_BACKOFF_S)
 
 
+# request id -> (model asked, clock time), while its answer is awaited
+_in_flight: dict[str, tuple[_Route, float]] = {}
+
+
+def running() -> list[dict]:
+    """The models being waited for right now, the latest asked first."""
+    return [
+        {
+            "host": urlparse(route.base_url).hostname or "",
+            "model": route.model,
+            "since": since,
+        }
+        for route, since in sorted(_in_flight.values(), key=lambda p: -p[1])
+    ]
+
+
 def route_states() -> list[dict]:
     """Every configured model and how long it is still resting."""
     now = time.monotonic()
@@ -353,6 +369,7 @@ def llm_chat(
         route = _pick_route(routes, failed)
         payload["model"] = route.model
         started = time.monotonic()
+        _in_flight[request_id] = (route, time.time())
         try:
             response = requests.post(
                 f"{route.base_url}/chat/completions",
@@ -376,6 +393,8 @@ def llm_chat(
             response = None
         else:
             _report(route, request_id, started, response, None)
+        finally:
+            _in_flight.pop(request_id, None)
 
         status = 0 if response is None else response.status_code
         if 200 <= status < 300:

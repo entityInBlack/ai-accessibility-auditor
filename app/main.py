@@ -110,7 +110,14 @@ def scan(req: ScanRequest):
             headers={"Retry-After": "30"},
         )
     try:
-        report = fix_page(req.url)
+        with usage.scan_run(req.url) as run:
+            report = fix_page(req.url)
+            run.update(
+                outcome="done",
+                found=report["total_violations_found"],
+                processed=report["violations_processed"],
+                verified=sum(r["status"] == "verified" for r in report["results"]),
+            )
     except SSRFBlocked as e:
         return JSONResponse(status_code=422, content={"error": str(e)})
     except LLMUnavailable as e:

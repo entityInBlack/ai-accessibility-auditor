@@ -25,6 +25,7 @@ def _reply(status, body=None, headers=None):
 class UsageTests(unittest.TestCase):
     def setUp(self):
         usage._events.clear()
+        usage._runs.clear()
         llm._cooling_until.clear()
         llm._refusals.clear()
         routes = [
@@ -76,6 +77,73 @@ class UsageTests(unittest.TestCase):
         for secret in ("secret", "private page text", "https://"):
             self.assertNotIn(secret, text)
 
+    def test_names_the_model_being_asked_right_now(self):
+        seen = []
+
+        def answer(*args, **kwargs):
+            seen.extend(usage.snapshot()["running"])
+            return _reply(200)
+
+        with mock.patch.object(requests, "post", side_effect=answer):
+            llm.llm_chat("x")
+        self.assertEqual(
+            [(r["provider"], r["model"]) for r in seen], [("Groq", "first")]
+        )
+        self.assertEqual(usage.snapshot()["running"], [])
+
+    def test_each_scan_is_summed_up_as_one_test(self):
+        report = {
+            "total_violations_found": 5,
+            "violations_processed": 2,
+            "results": [
+                {
+                    "rule_id": "image-alt", "wcag_criterion": "1.1.1",
+                    "selector": "img", "severity": "critical",
+                    "original_html": "<img>", "fix_code": 'alt=""',
+                    "explanation": "x", "llm_validated": True,
+                    "rescan_validated": True, "needs_review": False,
+                    "detail": "", "status": status,
+                }
+                for status in ("verified", "manual_review")
+            ],
+        }
+
+        def scan(url):
+            self._chat_after_a_refusal()
+            return report
+
+        client = TestClient(main.app)
+        with (
+            mock.patch.object(main, "fix_page", side_effect=scan),
+            mock.patch.object(main, "assert_public_host"),
+        ):
+            answer = client.post(
+                "/scan", json={"url": "https://example.com/private?token=secret"}
+            )
+        self.assertEqual(answer.status_code, 200)
+        usage.record({"host": "api.groq.com", "model": "first", "status": 200})
+
+        (run,) = client.get("/usage").json()["runs"]
+        self.assertEqual(
+            (run["site"], run["outcome"], run["found"], run["verified"]),
+            ("example.com", "done", 5, 1),
+        )
+        models = {m["model"]: (m["ok"], m["failed"]) for m in run["models"]}
+        # the call made after the scan is not part of it
+        self.assertEqual(models, {"first": (0, 1), "second": (1, 0)})
+        self.assertNotIn("token", json.dumps(run))
+
+    def test_a_failed_scan_is_kept_too(self):
+        with (
+            mock.patch.object(main, "fix_page", side_effect=RuntimeError("boom")),
+            mock.patch.object(main, "assert_public_host"),
+        ):
+            answer = TestClient(main.app).post(
+                "/scan", json={"url": "https://example.com"}
+            )
+        self.assertEqual(answer.status_code, 502)
+        self.assertEqual(usage.snapshot()["runs"][0]["outcome"], "failed")
+
     def test_timeout_is_counted(self):
         with mock.patch.object(
             requests, "post",
@@ -123,7 +191,7 @@ class UsageTests(unittest.TestCase):
     def test_page_script_is_served(self):
         response = TestClient(main.app).get("/usage.js")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("usageRows", response.text)
+        self.assertIn("usageNow", response.text)
 
 
 if __name__ == "__main__":

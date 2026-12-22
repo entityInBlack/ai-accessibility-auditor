@@ -1,16 +1,22 @@
 """Counts the AI calls this app makes, for the "AI models" part of the page.
 
 Calls are kept in memory. When DATABASE_URL (Postgres) is set they are also
-saved there, so the counts survive a restart. Only the service, the model, the
-time, the result and numbers are stored: no key, no URL and no page text.
+saved there, so the counts survive a restart. Each scan is also summed up per
+model, for the test history. Stored: the service, the model, times, results,
+numbers and the host name of a scanned site. Never a key, a full URL or any
+page text.
 """
 
+import json
 import logging
 import os
 import queue
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
+from urllib.parse import urlparse
 
 from app.fixer import llm
 
@@ -56,9 +62,22 @@ _COLUMNS = (
     "limit_requests", "remaining_requests", "answered_by",
 )
 
+_RUN_COLUMNS = (
+    "at", "site", "seconds", "outcome", "found", "processed", "verified", "models",
+)
+_KEEP_RUNS = 50  # tests kept for the history
+_INSERTS = {
+    table: f"INSERT INTO {table} ({', '.join(columns)}) "
+    f"VALUES ({', '.join(['%s'] * len(columns))})"
+    for table, columns in (("model_calls", _COLUMNS), ("scan_runs", _RUN_COLUMNS))
+}
+
 _events: deque[dict] = deque(maxlen=_KEEP_EVENTS)
+_runs: deque[dict] = deque(maxlen=_KEEP_RUNS)
+# the calls of the scan running in this request, per (service, model)
+_run_calls: ContextVar[dict | None] = ContextVar("run_calls", default=None)
 _lock = threading.Lock()
-_queue: queue.Queue[dict] = queue.Queue(maxsize=1000)
+_queue: queue.Queue[tuple[str, list]] = queue.Queue(maxsize=1000)
 _writer: threading.Thread | None = None
 _loaded = threading.Event()  # set once the saved history has been read (or failed)
 _storage = "memory"
@@ -104,14 +123,68 @@ def record(call: dict) -> None:
         "remaining_requests": _number(call.get("remaining")),
         "answered_by": str(answered_by)[:200] if isinstance(answered_by, str) else None,
     }
-    if _db_url():
-        _start_writer()
-        try:
-            _queue.put_nowait(event)
-        except queue.Full:
-            logger.warning("Too many model calls waiting to be saved; one dropped")
+    _save("model_calls", [event[c] for c in _COLUMNS])
     with _lock:
         _events.append(event)
+        calls = _run_calls.get()
+        if calls is not None:
+            key = (event["provider"], event["model"])
+            tally = calls.setdefault(key, {"ok": 0, "failed": 0, "seconds": 0.0})
+            if event["outcome"] == "ok":
+                tally["ok"] += 1
+                tally["seconds"] += event["seconds"]
+            else:
+                tally["failed"] += 1
+
+
+def _save(table: str, values: list) -> None:
+    """Hand one row to the writer thread; a no-op without a database."""
+    if not _db_url():
+        return
+    _start_writer()
+    try:
+        _queue.put_nowait((table, values))
+    except queue.Full:
+        logger.warning("Too many rows waiting to be saved; one dropped")
+
+
+@contextmanager
+def scan_run(url: str):
+    """Sum up the model calls made inside this block as one test.
+
+    The caller fills in outcome, found, processed and verified.
+    """
+    run = {
+        "at": time.time(),
+        "site": (urlparse(url).hostname or "")[:200],
+        "outcome": "failed",
+        "found": None,
+        "processed": None,
+        "verified": None,
+    }
+    calls: dict = {}
+    token = _run_calls.set(calls)
+    started = time.monotonic()
+    try:
+        yield run
+    finally:
+        _run_calls.reset(token)
+        run["seconds"] = round(time.monotonic() - started, 1)
+        run["models"] = [
+            {
+                "provider": provider,
+                "model": model,
+                "ok": t["ok"],
+                "failed": t["failed"],
+                "ok_seconds": round(t["seconds"], 2),
+            }
+            for (provider, model), t in calls.items()
+        ]
+        _save("scan_runs", [
+            json.dumps(run[c]) if c == "models" else run[c] for c in _RUN_COLUMNS
+        ])
+        with _lock:
+            _runs.append(run)
 
 
 def _start_writer() -> None:
@@ -133,6 +206,12 @@ def _connect():
         "status INTEGER, seconds DOUBLE PRECISION, limit_requests INTEGER, "
         "remaining_requests INTEGER, answered_by TEXT)"
     )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS scan_runs ("
+        "id BIGSERIAL PRIMARY KEY, at DOUBLE PRECISION NOT NULL, site TEXT, "
+        "seconds DOUBLE PRECISION, outcome TEXT, found INTEGER, "
+        "processed INTEGER, verified INTEGER, models TEXT NOT NULL)"
+    )
     return conn
 
 
@@ -144,10 +223,21 @@ def _load_history(conn, before: float) -> None:
         (before - _KEEP_SECONDS, before, _KEEP_EVENTS),
     ).fetchall()
     saved = [dict(zip(_COLUMNS, row, strict=True)) for row in reversed(rows)]
+    run_rows = conn.execute(
+        f"SELECT {', '.join(_RUN_COLUMNS)} FROM scan_runs "
+        "WHERE at < %s ORDER BY at DESC LIMIT %s",
+        (before, _KEEP_RUNS),
+    ).fetchall()
+    saved_runs = [dict(zip(_RUN_COLUMNS, row, strict=True)) for row in reversed(run_rows)]
+    for run in saved_runs:
+        run["models"] = json.loads(run["models"])
     with _lock:
         newer = list(_events)
         _events.clear()
         _events.extend(saved + newer)
+        newer_runs = list(_runs)
+        _runs.clear()
+        _runs.extend(saved_runs + newer_runs)
     conn.execute("DELETE FROM model_calls WHERE at < %s", (before - 30 * _DAY,))
 
 
@@ -157,11 +247,7 @@ def _write_loop() -> None:
     conn = None
     history_read = False
     failures = 0
-    pending: dict | None = None
-    insert = (
-        f"INSERT INTO model_calls ({', '.join(_COLUMNS)}) "
-        f"VALUES ({', '.join(['%s'] * len(_COLUMNS))})"
-    )
+    pending: tuple[str, list] | None = None
     while True:
         try:
             if conn is None:
@@ -173,7 +259,7 @@ def _write_loop() -> None:
             _loaded.set()
             if pending is None:
                 pending = _queue.get(timeout=_IDLE_S)
-            conn.execute(insert, [pending[c] for c in _COLUMNS])
+            conn.execute(_INSERTS[pending[0]], pending[1])
             pending = None
             failures = 0
         except queue.Empty:
@@ -193,7 +279,7 @@ def _write_loop() -> None:
                 continue
             _storage = "memory (database unreachable)"
             if failures > 3:
-                pending = None  # give up on this one call, not on the rest
+                pending = None  # give up on this one row, not on the rest
             time.sleep(_RETRY_DB_S)
 
 
@@ -211,6 +297,7 @@ def snapshot(log_size: int = 50) -> dict:
     now = time.time()
     with _lock:
         events = [e for e in _events if e["at"] >= now - _KEEP_SECONDS]
+        runs = list(_runs)[::-1]
 
     models: dict[tuple[str, str], dict] = {}
 
@@ -280,6 +367,16 @@ def snapshot(log_size: int = 50) -> dict:
     current = next((e for e in reversed(events) if e["outcome"] == "ok"), None)
     return {
         "storage": _storage if _db_url() else "memory",
+        "now": now,
+        "running": [
+            {
+                "provider": PROVIDERS.get(r["host"], r["host"]),
+                "model": r["model"],
+                "since": r["since"],
+            }
+            for r in llm.running()
+        ],
+        "runs": runs,
         "current": current and {
             "at": current["at"], "provider": current["provider"],
             "model": current["model"], "answered_by": current["answered_by"],

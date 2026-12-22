@@ -1,86 +1,187 @@
 "use strict";
-// The "AI models" part of the page. Compiled to app/static/usage.js:
+// The live "AI model" box on the page. Compiled to app/static/usage.js:
 //   npx -p typescript tsc -p ui
 // The compiled file is committed, so the server and Docker need no Node.
 (function () {
     const byId = (id) => document.getElementById(id);
-    const clock = (at) => new Date(at * 1000).toLocaleString();
-    function cell(row, text, header = false) {
-        const c = document.createElement(header ? "th" : "td");
-        c.textContent = text;
-        if (header)
-            c.scope = "row";
-        row.append(c);
-        return c;
+    let scanning = false;
+    let startedAt = null; // server clock, when this task began
+    let before = null; // calls per model at that moment
+    let loading = false;
+    let runs = [];
+    let last = 1; // tests shown in the history; 0 means all
+    let drawn = ""; // what the history shows, so polling does not redraw it
+    const key = (m) => m.provider + " · " + m.model;
+    // with the name a router such as kilo-auto really used, when it says
+    const fullName = (m) => key(m) + (m.answered_by && m.answered_by !== m.model ? " (answered by " + m.answered_by + ")" : "");
+    // announced by screen readers, so only write it when it changes
+    function say(id, text) {
+        const node = byId(id);
+        if (node.textContent !== text)
+            node.textContent = text;
     }
-    // the name a router such as kilo-auto really used, when it says
-    const realName = (model, answeredBy) => answeredBy && answeredBy !== model ? " (answered by " + answeredBy + ")" : "";
-    function limitText(m) {
-        if (m.remaining === null) {
-            if (m.limit === null)
-                return "unknown";
-            return "unknown: the last call hit a limit (" + m.limit + " a day, " + m.limit_source + ")";
-        }
-        const all = m.limit === null ? "?" : String(m.limit);
-        return m.remaining + " of " + all + " left (" + m.limit_source + ")";
-    }
-    function stateText(m) {
-        if (!m.configured)
-            return "not configured now";
-        return m.resting_seconds > 0 ? "resting " + m.resting_seconds + " s" : "ready";
-    }
-    function fill(id, rows, empty, columns = 0) {
-        const box = byId(id);
-        box.textContent = "";
-        if (!rows.length) {
-            const none = document.createElement(columns ? "tr" : "li");
-            if (columns) {
-                const c = document.createElement("td");
-                c.colSpan = columns;
-                c.textContent = empty;
-                none.append(c);
-            }
-            else {
-                none.textContent = empty;
-            }
-            box.append(none);
+    function showStats(u, model) {
+        const row = model && u.models.find((m) => key(m) === key(model));
+        byId("modelStats").hidden = !row;
+        if (!row)
             return;
+        const made = row.calls_week - ((before && before.get(key(row))) || 0);
+        say("mCalls", made + " in this task");
+        say("mCallsNote", row.calls_day + " in the last 24 h");
+        const meter = byId("mMeter");
+        meter.hidden = row.remaining === null || !row.limit;
+        if (row.remaining !== null) {
+            say("mLimit", row.remaining + (row.limit === null ? "" : " of " + row.limit) + " left");
+            say("mLimitNote", String(row.limit_source));
+            if (row.limit) {
+                meter.firstElementChild.style.width =
+                    Math.min(100, (100 * row.remaining) / row.limit) + "%";
+            }
         }
-        box.append(...rows);
+        else {
+            say("mLimit", "unknown");
+            say("mLimitNote", row.limit === null
+                ? ""
+                : "last call hit a limit; " + row.limit + " a day, " + row.limit_source);
+        }
+        say("mTime", row.average_seconds === null ? "–" : row.average_seconds + " s a call");
+        const waiting = u.running.find((r) => key(r) === key(row));
+        say("mTimeNote", waiting
+            ? "this call: " + Math.max(0, Math.round(u.now - waiting.since)) + " s so far"
+            : row.average_seconds === null ? "no answer from it yet" : "on average");
+    }
+    const clock = (at) => {
+        const when = new Date(at * 1000);
+        return when.toDateString() === new Date().toDateString()
+            ? when.toLocaleTimeString()
+            : when.toLocaleString();
+    };
+    const perCall = (m) => m.ok ? Math.round((100 * m.ok_seconds) / m.ok) / 100 + " s" : "–";
+    const result = (r) => r.outcome === "done" ? r.verified + " of " + r.processed + " fixes verified" : "scan failed";
+    const describe = (r) => clock(r.at) + " · " + r.site + " · " + Math.round(r.seconds) + " s · " + result(r);
+    // the chosen tests added up, one row per model
+    function totals(chosen) {
+        const all = new Map();
+        for (const run of chosen) {
+            for (const m of run.models) {
+                const sum = all.get(key(m));
+                if (sum) {
+                    sum.ok += m.ok;
+                    sum.failed += m.failed;
+                    sum.ok_seconds += m.ok_seconds;
+                }
+                else {
+                    all.set(key(m), { ...m });
+                }
+            }
+        }
+        return [...all.values()].sort((a, b) => b.ok - a.ok || b.failed - a.failed);
+    }
+    function tableRow(m) {
+        const row = document.createElement("tr");
+        const values = [
+            ["Model", key(m)],
+            ["Calls", String(m.ok + m.failed)],
+            ["Succeeded", String(m.ok)],
+            ["Failed", String(m.failed)],
+            ["Time a call", perCall(m)],
+        ];
+        for (const [label, value] of values) {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            cell.dataset.label = label;
+            row.append(cell);
+        }
+        return row;
+    }
+    function runItem(run) {
+        const item = document.createElement("li");
+        const box = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = describe(run);
+        const list = document.createElement("ul");
+        for (const m of totals([run])) {
+            const line = document.createElement("li");
+            line.textContent = key(m) + ": " + m.ok + " succeeded, " + m.failed + " failed" +
+                (m.ok ? ", " + perCall(m) + " a call" : "");
+            list.append(line);
+        }
+        box.append(title, list);
+        item.append(box);
+        return item;
+    }
+    function showHistory() {
+        byId("history").hidden = !runs.length;
+        const chosen = last ? runs.slice(0, last) : runs;
+        const now = JSON.stringify([last, chosen]);
+        if (now === drawn)
+            return;
+        drawn = now;
+        const done = chosen.filter((r) => r.outcome === "done");
+        const sum = (pick) => done.reduce((n, r) => n + (pick(r) || 0), 0);
+        say("runSummary", !chosen.length
+            ? ""
+            : chosen.length === 1
+                ? describe(chosen[0])
+                : chosen.length + " tests · " + sum((r) => r.verified) + " of " + sum((r) => r.processed) + " fixes verified");
+        const rows = totals(chosen).map(tableRow);
+        const body = byId("runModels");
+        body.replaceChildren(...rows);
+        if (!rows.length) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+            cell.colSpan = 5;
+            cell.textContent = "No model was needed.";
+            row.append(cell);
+            body.append(row);
+        }
+        const list = byId("runList");
+        list.hidden = chosen.length < 2;
+        list.replaceChildren(...(chosen.length < 2 ? [] : chosen.map(runItem)));
+    }
+    // keep the live box on screen, on a phone too
+    const reveal = () => byId("usage").scrollIntoView({ block: "nearest" });
+    function setMode(mode) {
+        byId("usage").className = "card model-now " + mode;
+        say("modelState", mode === "working" ? "Working" : mode === "done" ? "Finished" : "Idle");
     }
     function show(u) {
-        byId("usageNote").textContent =
-            "Counts calls made by this app only. History: " +
-                (u.storage === "database" ? "saved in a database." : u.storage + ", lost on restart.");
-        byId("usageNow").textContent = u.current
-            ? "Last answer from: " + u.current.provider + " · " + u.current.model +
-                realName(u.current.model, u.current.answered_by) + " at " + clock(u.current.at)
-            : "No model has answered yet.";
-        fill("usageRows", u.models.map((m) => {
-            const row = document.createElement("tr");
-            cell(row, m.provider + " · " + m.model + realName(m.model, m.last_answered_by), true);
-            cell(row, m.calls_day + " (" + m.ok_day + " ok, " + m.failed_day + " failed)");
-            cell(row, String(m.calls_week));
-            cell(row, m.average_seconds === null ? "–" : m.average_seconds + " s");
-            cell(row, limitText(m));
-            cell(row, stateText(m));
-            return row;
-        }), "No models are configured.", 6);
-        fill("usageSwitches", u.switches.map((s) => {
-            const item = document.createElement("li");
-            item.textContent = clock(s.at) + ": " + s.from + " → " + s.to + " (" + s.reason + ")";
-            return item;
-        }), "No switch so far.");
-        fill("usageLog", u.log.map((c) => {
-            const row = document.createElement("tr");
-            cell(row, clock(c.at), true);
-            cell(row, c.provider + " · " + c.model + realName(c.model, c.answered_by));
-            cell(row, c.seconds + " s");
-            cell(row, c.outcome + (c.status ? " (" + c.status + ")" : ""));
-            return row;
-        }), "No calls yet.", 4);
+        runs = u.runs;
+        showHistory();
+        if (scanning && !before) {
+            startedAt = u.now;
+            before = new Map(u.models.map((m) => [key(m), m.calls_week]));
+        }
+        // the model that answered during this task, if any did
+        const answered = u.current && startedAt !== null && u.current.at >= startedAt ? u.current : null;
+        if (scanning) {
+            setMode("working");
+            const model = u.running[0] || answered;
+            say("usageNow", model ? "Current model: " + fullName(model) : "Waiting for a model…");
+            const appearing = byId("modelStats").hidden;
+            showStats(u, model);
+            if (appearing && !byId("modelStats").hidden)
+                reveal();
+        }
+        else if (startedAt !== null) {
+            setMode("done");
+            say("usageNow", answered
+                ? "Last model used: " + fullName(answered)
+                : "No model answered during this task.");
+            showStats(u, answered);
+        }
+        else {
+            setMode("idle");
+            showStats(u, null);
+            say("usageNow", u.current
+                ? "Last used: " + fullName(u.current)
+                : "Run an audit to see which model is working.");
+        }
     }
     async function load() {
+        if (loading)
+            return;
+        loading = true;
         try {
             const res = await fetch("/usage", { cache: "no-store" });
             if (!res.ok)
@@ -88,19 +189,40 @@
             show((await res.json()));
         }
         catch {
-            byId("usageNote").textContent = "Could not load the model usage.";
+            say("usageNow", "Could not load the model status.");
+        }
+        finally {
+            loading = false;
         }
     }
-    // refresh every few seconds while a scan runs (the scan button is disabled then)
+    // a task runs while the scan button is disabled: follow it closely
     const scanButton = byId("scanBtn");
     let timer;
     new MutationObserver(() => {
+        if (scanButton.disabled === scanning)
+            return;
+        scanning = scanButton.disabled;
         window.clearInterval(timer);
-        if (scanButton.disabled)
-            timer = window.setInterval(() => void load(), 3000);
-        else
-            void load();
+        if (scanning) {
+            startedAt = null;
+            before = null;
+            setMode("working");
+            say("usageNow", "Waiting for a model…");
+            byId("modelStats").hidden = true;
+            reveal();
+            timer = window.setInterval(() => void load(), 1500);
+        }
+        void load();
     }).observe(scanButton, { attributes: true, attributeFilter: ["disabled"] });
-    byId("usageRefresh").addEventListener("click", () => void load());
+    byId("runFilters").addEventListener("click", (e) => {
+        const button = e.target.closest("button");
+        if (!button)
+            return;
+        last = Number(button.dataset.last);
+        for (const b of byId("runFilters").querySelectorAll("button")) {
+            b.setAttribute("aria-pressed", String(b === button));
+        }
+        showHistory();
+    });
     void load();
 })();

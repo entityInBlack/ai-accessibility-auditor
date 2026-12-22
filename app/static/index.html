@@ -10,8 +10,9 @@
   --bg:#f6f7fb; --surface:#fff; --surface2:#f0f2f8; --text:#151a2c; --muted:#5b6478;
   --border:#dfe3ee; --brand:#4f46e5; --brand-ink:#fff; --focus:#1d4ed8;
   --critical:#b91c1c; --serious:#c2410c; --moderate:#a16207; --minor:#475569;
-  --ok:#15803d; --ok-bg:#dcfce7; --warn:#a16207; --warn-bg:#fef3c7; --bad:#b91c1c; --bad-bg:#fee2e2; --info:#1d4ed8; --info-bg:#dbeafe; --neutral-bg:#e5e7eb;
+  --ok:#15803d; --ok-bg:#dcfce7; --warn:#854d0e; --warn-bg:#fef3c7; --bad:#b91c1c; --bad-bg:#fee2e2; --info:#1d4ed8; --info-bg:#dbeafe; --neutral-bg:#e5e7eb;
   --code-bg:#0f172a; --code-text:#e2e8f0; --before:#fecaca; --after:#bbf7d0;
+  --track:#e0e2fb;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -19,7 +20,7 @@
     --border:#2b3157; --brand:#818cf8; --brand-ink:#0d1020; --focus:#93c5fd;
     --critical:#fca5a5; --serious:#fdba74; --moderate:#fde68a; --minor:#cbd5e1;
     --ok:#86efac; --ok-bg:#14361f; --warn:#fde68a; --warn-bg:#3a2f0b; --bad:#fca5a5; --bad-bg:#421515; --info:#93c5fd; --info-bg:#172554; --neutral-bg:#2b3157;
-    --code-bg:#0a0d1c;
+    --code-bg:#0a0d1c; --track:#2a2f5c;
   }
 }
 :root[data-theme="dark"]{
@@ -27,7 +28,7 @@
   --border:#2b3157; --brand:#818cf8; --brand-ink:#0d1020; --focus:#93c5fd;
   --critical:#fca5a5; --serious:#fdba74; --moderate:#fde68a; --minor:#cbd5e1;
   --ok:#86efac; --ok-bg:#14361f; --warn:#fde68a; --warn-bg:#3a2f0b; --bad:#fca5a5; --bad-bg:#421515; --info:#93c5fd; --info-bg:#172554; --neutral-bg:#2b3157;
-  --code-bg:#0a0d1c;
+  --code-bg:#0a0d1c; --track:#2a2f5c;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -36,10 +37,10 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-a
 .skip{position:absolute;left:-999px;top:8px;background:var(--brand);color:var(--brand-ink);padding:8px 14px;border-radius:6px;z-index:10}
 .skip:focus{left:8px}
 .wrap{max-width:1000px;margin:0 auto;padding:0 20px}
-header.top{display:flex;align-items:center;justify-content:space-between;padding:18px 0}
+header.top{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--border)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.15rem}
 .logo svg{color:var(--brand)}
-.icon-btn{background:transparent;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit;font-size:.9rem}
+.icon-btn{min-height:40px;background:transparent;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit;font-size:.9rem}
 .icon-btn:hover{background:var(--surface2)}
 .hero{padding:22px 0 8px}
 .hero h1{font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.15;margin:0 0 10px;letter-spacing:-.02em}
@@ -55,7 +56,7 @@ button.primary:hover{filter:brightness(1.08)}
 button.primary:disabled{opacity:.6;cursor:not-allowed}
 .hint{color:var(--muted);font-size:.85rem;margin:10px 0 0}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
-.chip{font:inherit;font-size:.82rem;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:4px 10px;border-radius:999px;cursor:pointer}
+.chip{min-height:40px;font:inherit;font-size:.85rem;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:4px 14px;border-radius:999px;cursor:pointer}
 .chip:hover{border-color:var(--brand)}
 details.adv{margin-top:14px;font-size:.9rem}
 details.adv summary{cursor:pointer;color:var(--muted)}
@@ -91,13 +92,20 @@ details.adv .row{margin-top:8px}
 .notice{margin-top:14px;padding:12px 16px;background:var(--info-bg);color:var(--text);border:1px solid var(--info);border-radius:10px;font-size:.92rem}
 .toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:22px 0 12px}
 .filters{display:flex;gap:6px;flex-wrap:wrap}
-.filters button{font:inherit;font-size:.85rem;padding:5px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+.filters button{min-height:40px;font:inherit;font-size:.85rem;padding:5px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
 .filters button[aria-pressed="true"]{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 .tools{display:flex;gap:8px;align-items:center}
-select{font:inherit;font-size:.85rem;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+select{min-height:40px;font:inherit;font-size:.85rem;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
 .list{display:grid;gap:14px}
 .v{padding:0;overflow:hidden}
-.v-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--border)}
+.v-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 18px;min-height:52px;cursor:pointer;list-style:none}
+.v-head::-webkit-details-marker{display:none}
+.v-head::before{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);flex:none}
+.v[open]>.v-head{border-bottom:1px solid var(--border)}
+.v[open]>.v-head::before{transform:rotate(45deg)}
+.v-head:hover{background:var(--surface2)}
+.v-head .where{flex:1 1 100%;order:5;color:var(--muted);font:.78rem ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:18px}
+.v[open] .where{display:none}
 .v-head .rule{font-weight:700;font-size:1.02rem}
 .v-head .wcag{color:var(--muted);font-size:.85rem}
 .v-head .spacer{flex:1}
@@ -131,17 +139,48 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 [hidden]{display:none!important}
 
-.usage{margin:26px 0 0;padding:18px}
-.usage h2{margin:0;font-size:1.4rem}
-.usage h3{margin:18px 0 6px;font-size:1.05rem}
-.usage-now{font-weight:700;word-break:break-word}
-.tbl{overflow-x:auto}
-.tbl table{width:100%;border-collapse:collapse;font-size:.86rem}
-.tbl th,.tbl td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid var(--border)}
-.tbl tbody th{font-weight:600;min-width:220px;word-break:break-word}
-.usage-switches{margin:0;padding-left:20px;font-size:.88rem;max-height:220px;overflow-y:auto}
-.usage details{margin-top:14px}
-.usage summary{cursor:pointer;font-weight:600}
+.meter{display:block;height:6px;border-radius:999px;background:var(--track);overflow:hidden;margin:6px 0 2px}
+.meter>span{display:block;height:100%;border-radius:999px;background:var(--brand)}
+.model-now{margin-top:16px;padding:16px 18px}
+.model-now.working{border-color:var(--brand)}
+.mn-head{display:flex;align-items:center;gap:10px}
+.mn-head h2{margin:0;font-size:1rem}
+.mn-head .badge{margin-left:auto}
+.working .mn-head .badge{background:var(--ok-bg);color:var(--ok)}
+.mn-dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+.working .mn-dot{background:var(--ok);animation:pulse 1.2s ease-in-out infinite}
+.done .mn-dot{background:var(--ok)}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.working .mn-dot{animation:none}}
+.mn-name{margin:8px 0 0;font-size:1.25rem;font-weight:700;word-break:break-word}
+.idle .mn-name{font-size:.95rem;font-weight:500;color:var(--muted)}
+.mn-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 0}
+.mn-stats>div{background:var(--surface2);border-radius:10px;padding:10px 12px}
+.mn-stats dt{color:var(--muted);font-size:.8rem}
+.mn-stats dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.mn-stats dd.mn-note{font-weight:400;color:var(--muted);font-size:.8rem}
+.mn-stats dd.meter{margin:6px 0 2px}
+.history{margin-top:16px;padding:16px 18px}
+.history .mn-head{flex-wrap:wrap}
+.history .mn-head .filters{margin-left:auto}
+.tbl{overflow-x:auto;margin-top:8px}
+.tbl table{width:100%;border-collapse:collapse;font-size:.88rem}
+.tbl th,.tbl td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--border)}
+.tbl thead th{color:var(--muted);font-weight:600;font-size:.8rem}
+.tbl td{font-variant-numeric:tabular-nums;word-break:break-word}
+.tbl td:first-child{font-weight:600}
+.runs{list-style:none;margin:12px 0 0;padding:0;max-height:320px;overflow-y:auto}
+.runs>li{border-top:1px solid var(--border)}
+.runs summary{cursor:pointer;min-height:40px;padding:9px 0;word-break:break-word}
+.runs ul{margin:0 0 10px;padding-left:20px;font-size:.88rem;word-break:break-word}
+@media (max-width:600px){
+  .mn-stats{grid-template-columns:1fr}
+  .history .mn-head .filters{margin-left:0;width:100%}
+  .tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .tbl tr{display:block;padding:8px 0;border-bottom:1px solid var(--border)}
+  .tbl td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;text-align:right}
+  .tbl td[data-label]::before{content:attr(data-label);flex:none;color:var(--muted);font-weight:400;text-align:left}
+}
 </style>
 </head>
 <body>
@@ -176,6 +215,41 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       </div>
     </form>
 
+    <section class="card model-now idle" id="usage" aria-labelledby="modelHeading">
+      <div class="mn-head">
+        <span class="mn-dot" aria-hidden="true"></span>
+        <h2 id="modelHeading">AI model</h2>
+        <span class="badge st-not_applicable" id="modelState">Idle</span>
+      </div>
+      <p class="mn-name" id="usageNow" aria-live="polite">Loading…</p>
+      <dl class="mn-stats" id="modelStats" hidden>
+        <div><dt>API calls</dt><dd id="mCalls"></dd><dd class="mn-note" id="mCallsNote"></dd></div>
+        <div><dt>Limit</dt><dd id="mLimit"></dd><dd class="meter" id="mMeter" aria-hidden="true"><span></span></dd><dd class="mn-note" id="mLimitNote"></dd></div>
+        <div><dt>Time</dt><dd id="mTime"></dd><dd class="mn-note" id="mTimeNote"></dd></div>
+      </dl>
+    </section>
+
+    <section class="card history" id="history" aria-labelledby="historyHeading" hidden>
+      <div class="mn-head">
+        <h2 id="historyHeading">Test history</h2>
+        <div class="filters" id="runFilters" role="group" aria-label="How many tests to include">
+          <button type="button" data-last="1" aria-pressed="true">Last test</button>
+          <button type="button" data-last="2" aria-pressed="false">Last 2</button>
+          <button type="button" data-last="7" aria-pressed="false">Last 7</button>
+          <button type="button" data-last="0" aria-pressed="false">All</button>
+        </div>
+      </div>
+      <p class="hint" id="runSummary" aria-live="polite"></p>
+      <div class="tbl" tabindex="0" role="region" aria-label="Model performance table">
+        <table>
+          <caption class="sr">How each model did in the chosen tests</caption>
+          <thead><tr><th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Succeeded</th><th scope="col">Failed</th><th scope="col">Time a call</th></tr></thead>
+          <tbody id="runModels"></tbody>
+        </table>
+      </div>
+      <ol class="runs" id="runList" tabindex="0" aria-label="Chosen tests"></ol>
+    </section>
+
     <section class="card" id="progress" hidden aria-live="polite">
       <div class="ph"><div class="spinner" aria-hidden="true"></div><span id="phText">Auditing…</span><span class="time" id="elapsed">0:00</span></div>
       <ol class="steps" id="steps">
@@ -208,6 +282,7 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       <div class="toolbar">
         <div class="filters" id="statusFilters" role="group" aria-label="Filter by fix status"></div>
         <div class="tools">
+          <button class="icon-btn" id="expandBtn" type="button">Expand all</button>
           <label for="sevSel" class="sr">Filter by severity</label>
           <select id="sevSel">
             <option value="all">All severities</option>
@@ -222,35 +297,6 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       <div class="list" id="list"></div>
     </section>
 
-    <section class="card usage" id="usage" aria-labelledby="usageHeading">
-      <div class="summary-head">
-        <div>
-          <h2 id="usageHeading">AI models</h2>
-          <p class="hint" id="usageNote">Loading…</p>
-        </div>
-        <button class="icon-btn" id="usageRefresh" type="button">Refresh</button>
-      </div>
-      <p class="usage-now" id="usageNow"></p>
-      <div class="tbl" tabindex="0" role="region" aria-label="Models table">
-        <table>
-          <caption class="sr">Calls, speed and limit for each AI model</caption>
-          <thead><tr><th scope="col">Service · model</th><th scope="col">Calls, 24 h</th><th scope="col">Calls, 7 days</th><th scope="col">Average time</th><th scope="col">Requests left</th><th scope="col">State</th></tr></thead>
-          <tbody id="usageRows"></tbody>
-        </table>
-      </div>
-      <h3>Switches</h3>
-      <ul class="usage-switches" id="usageSwitches" tabindex="0" aria-label="Model switches"></ul>
-      <details>
-        <summary>Call log (latest 50)</summary>
-        <div class="tbl" tabindex="0" role="region" aria-label="Call log table">
-          <table>
-            <caption class="sr">Latest AI calls</caption>
-            <thead><tr><th scope="col">Time</th><th scope="col">Service · model</th><th scope="col">Took</th><th scope="col">Result</th></tr></thead>
-            <tbody id="usageLog"></tbody>
-          </table>
-        </div>
-      </details>
-    </section>
   </main>
 
   <footer>AccessPilot v1 · scan → fix → verify</footer>
@@ -357,6 +403,8 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       stopProgress();
       state.data=body; state.status="all"; state.sev="all"; $("sevSel").value="all";
       render();
+      $("resHeading").focus({preventScroll:true});
+      $("results").scrollIntoView({block:"start"});
     }catch(err){
       stopProgress();
       if(controller.signal.aborted){
@@ -383,6 +431,10 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     mk(d.violations_processed,"Processed");
     mk(verified,"Fixes verified","good");
     mk(review,"Need manual review");
+    const share=d.violations_processed?Math.round(100*verified/d.violations_processed):0;
+    const bar=el("span"); bar.style.width=share+"%";
+    stats.children[2].append(el("div",{class:"meter","aria-hidden":"true"},bar),
+      el("div",{class:"l",text:share+"% of processed"}));
 
     const cap=$("capNotice"), notes=[];
     if(v.some(x=>(x.fix.detail||"").includes("usage limit")))
@@ -397,7 +449,8 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       const b=el("button",{type:"button","aria-pressed":String(state.status===key)});
       b.textContent=label+" ("+n+")";
       if(STATUS_HELP[key]) b.title=STATUS_HELP[key];
-      b.addEventListener("click",()=>{state.status=key; render();});
+      b.dataset.key=key;
+      b.addEventListener("click",()=>{state.status=key; render(); f.querySelector('[data-key="'+key+'"]').focus();});
       f.append(b);
     };
     addF("all","All",v.length);
@@ -408,11 +461,15 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     $("countLive").textContent=shown.length+" results shown";
     if(!v.length) list.append(el("div",{class:"card empty",text:"No accessibility violations found. Nice work!"}));
     else if(!shown.length) list.append(el("div",{class:"card empty",text:"No results match these filters."}));
-    shown.forEach(x=>list.append(card(x)));
+    shown.forEach((x,i)=>list.append(card(x,i===0)));
+    syncExpand();
     $("results").hidden=false;
-    if(!state._scrolled){ state._scrolled=true; }
-    $("resHeading").focus({preventScroll:true});
-    $("results").scrollIntoView({behavior:"smooth",block:"start"});
+  }
+
+  function syncExpand(){
+    const cards=[...$("list").querySelectorAll("details")];
+    $("expandBtn").hidden=!cards.length;
+    $("expandBtn").textContent=cards.length&&cards.every(c=>c.open)?"Collapse all":"Expand all";
   }
 
   function codeBlock(label,cls,text){
@@ -426,14 +483,15 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       el("pre",{text}));
   }
 
-  function card(x){
+  function card(x,open){
     const fx=x.fix;
-    const head=el("div",{class:"v-head"},
+    const head=el("summary",{class:"v-head"},
       el("span",{class:"rule",text:x.issue_type}),
       x.wcag_criterion?el("span",{class:"wcag",text:"WCAG "+x.wcag_criterion}):null,
       el("span",{class:"spacer"}),
       x.severity?el("span",{class:"badge sev-"+x.severity,text:x.severity}):null,
-      el("span",{class:"badge st-"+fx.status,text:(fx.status==="verified"?"✓ ":"")+(STATUS_LABEL[fx.status]||fx.status),title:STATUS_HELP[fx.status]||""})
+      el("span",{class:"badge st-"+fx.status,text:(fx.status==="verified"?"✓ ":"")+(STATUS_LABEL[fx.status]||fx.status),title:STATUS_HELP[fx.status]||""}),
+      el("span",{class:"where",text:x.selector})
     );
     const body=el("div",{class:"v-body"});
     const sel=el("div",{class:"sel"},el("b",{text:"Element: "}),document.createTextNode(x.selector));
@@ -448,8 +506,18 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     if(fx.needs_review) flags.append(el("span",{class:"flag review",text:"Contains an assumption — please review"}));
     if(flags.children.length) body.append(flags);
     if(fx.detail) body.append(el("p",{class:"detail",text:fx.detail}));
-    return el("article",{class:"card v"},head,body);
+    const box=el("details",{class:"card v"},head,body);
+    if(open) box.open=true;
+    box.addEventListener("toggle",syncExpand);
+    return box;
   }
+
+  $("expandBtn").addEventListener("click",()=>{
+    const cards=[...$("list").querySelectorAll("details")];
+    const open=!cards.every(c=>c.open);
+    cards.forEach(c=>c.open=open);
+    syncExpand();
+  });
 
   $("sevSel").addEventListener("change",e=>{ state.sev=e.target.value; render(); });
   $("exportBtn").addEventListener("click",()=>{

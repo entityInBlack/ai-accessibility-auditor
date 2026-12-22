@@ -170,7 +170,7 @@ Not applicable: the system has no database and no persistent entities. A scan's 
 | --- | --- | --- | --- |
 | `GET` | `/` | Serve the web UI | `200` + the static HTML page |
 | `GET` | `/health` | Liveness check | `200` + `{"status": "ok"}` |
-| `GET` | `/usage` | Which AI models were used, calls, time taken, limit left and switches | `200` + JSON; no key, URL or page text |
+| `GET` | `/usage` | The model being asked, calls, time, limit left and one summary per scan | `200` + JSON; scanned host names, but no key, full URL or page text |
 | `POST` | `/scan` | Run the full scan/fix/verify pipeline | `200` + the report object |
 
 Request body: `{"url": "https://example.com"}`. Report shape:
