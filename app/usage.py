@@ -228,6 +228,7 @@ def snapshot(log_size: int = 50) -> dict:
         entry["resting_seconds"] = state["resting_seconds"]
 
     ok_seconds: dict[tuple[str, str], list[float]] = {}
+    last_outcome: dict[tuple[str, str], str] = {}
     shared_used: dict[str, int] = {}
     switches = []
     previous: dict[str, dict] = {}  # request id -> its last attempt
@@ -236,6 +237,7 @@ def snapshot(log_size: int = 50) -> dict:
         entry = row(*key)
         entry["calls_week"] += 1
         in_day = e["at"] >= now - _DAY
+        last_outcome[key] = e["outcome"]
         if in_day:
             entry["calls_day"] += 1
             entry["ok_day" if e["outcome"] == "ok" else "failed_day"] += 1
@@ -267,7 +269,10 @@ def snapshot(log_size: int = 50) -> dict:
             shared = provider in _SHARED_DAILY
             used = shared_used.get(provider, 0) if shared else entry["calls_day"]
             entry["limit"] = limit
-            entry["remaining"] = max(0, limit - used)
+            # a refusal means the count below would be wrong: calls made
+            # elsewhere with the same key are not seen here
+            refused = last_outcome.get(key) == "limit reached"
+            entry["remaining"] = None if refused else max(0, limit - used)
             entry["limit_source"] = (
                 "documented, shared by this service" if shared else "documented"
             )

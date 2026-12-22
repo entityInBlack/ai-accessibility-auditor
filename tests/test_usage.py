@@ -102,6 +102,8 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(
             models["b:free"]["limit_source"], "documented, shared by this service"
         )
+        # refused for its limit: what is left is not known any more
+        self.assertIsNone(models["b:free"]["remaining"])
 
     def test_unknown_limit_stays_unknown(self):
         usage.record({"host": "api.kilo.ai", "model": "free", "status": 200})

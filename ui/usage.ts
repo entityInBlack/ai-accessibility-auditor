@@ -61,10 +61,12 @@ interface Usage {
     answeredBy && answeredBy !== model ? " (answered by " + answeredBy + ")" : "";
 
   function limitText(m: ModelRow): string {
-    if (m.remaining === null && m.limit === null) return "unknown";
-    const left = m.remaining === null ? "?" : String(m.remaining);
+    if (m.remaining === null) {
+      if (m.limit === null) return "unknown";
+      return "unknown: the last call hit a limit (" + m.limit + " a day, " + m.limit_source + ")";
+    }
     const all = m.limit === null ? "?" : String(m.limit);
-    return left + " of " + all + " left (" + m.limit_source + ")";
+    return m.remaining + " of " + all + " left (" + m.limit_source + ")";
   }
 
   function stateText(m: ModelRow): string {
