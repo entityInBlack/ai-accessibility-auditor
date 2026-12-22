@@ -13,6 +13,7 @@
   --ok:#15803d; --ok-bg:#dcfce7; --warn:#854d0e; --warn-bg:#fef3c7; --bad:#b91c1c; --bad-bg:#fee2e2; --info:#1d4ed8; --info-bg:#dbeafe; --neutral-bg:#e5e7eb;
   --code-bg:#0f172a; --code-text:#e2e8f0; --before:#fecaca; --after:#bbf7d0;
   --track:#e0e2fb;
+  --shadow:0 1px 2px rgba(21,26,44,.05),0 8px 24px -12px rgba(21,26,44,.14);
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -32,8 +33,9 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{margin:0;-webkit-font-smoothing:antialiased;background:radial-gradient(900px 340px at 50% -80px,color-mix(in srgb,var(--brand) 13%,transparent),transparent) no-repeat,var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
+[tabindex="-1"]:focus{outline:none}
 .skip{position:absolute;left:-999px;top:8px;background:var(--brand);color:var(--brand-ink);padding:8px 14px;border-radius:6px;z-index:10}
 .skip:focus{left:8px}
 .wrap{max-width:1000px;margin:0 auto;padding:0 20px}
@@ -45,7 +47,7 @@ header.top{display:flex;align-items:center;justify-content:space-between;padding
 .hero{padding:22px 0 8px}
 .hero h1{font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.15;margin:0 0 10px;letter-spacing:-.02em}
 .hero p{color:var(--muted);margin:0;max-width:62ch}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:14px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
 form.scan{padding:18px;margin-top:22px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 label.lbl{display:block;font-weight:600;font-size:.9rem;margin-bottom:6px}
@@ -133,6 +135,7 @@ pre{margin:0;padding:12px;overflow-x:auto;color:var(--code-text);font:.82rem/1.5
 .flags{display:flex;gap:8px;flex-wrap:wrap}
 .flag{font-size:.8rem;padding:3px 10px;border-radius:8px;background:var(--surface2);border:1px solid var(--border)}
 .flag.review{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
+.detail a{color:var(--brand);font-weight:600;white-space:nowrap}
 .detail{margin:0;padding:10px 12px;border-left:4px solid var(--warn);background:var(--surface2);border-radius:0 8px 8px 0;font-size:.9rem;word-break:break-word}
 .empty{padding:36px 20px;text-align:center;color:var(--muted)}
 footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center}
@@ -168,7 +171,13 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
 .tbl th,.tbl td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--border)}
 .tbl thead th{color:var(--muted);font-weight:600;font-size:.8rem}
 .tbl td{font-variant-numeric:tabular-nums;word-break:break-word}
-.tbl td:first-child{font-weight:600}
+.tbl td:first-child{font-weight:600;overflow-wrap:anywhere}
+.tbl th:not(:first-child),.tbl td:not(:first-child){width:1%;white-space:nowrap}
+.tbl .meter{width:110px}
+.others{margin-top:8px;font-size:.88rem;color:var(--muted)}
+.others summary{cursor:pointer;min-height:40px;padding:9px 0}
+.runs summary:focus-visible,.others summary:focus-visible{outline-offset:-3px}
+.others ul{margin:0 0 6px;padding-left:20px;overflow-wrap:anywhere}
 .runs{list-style:none;margin:12px 0 0;padding:0;max-height:320px;overflow-y:auto}
 .runs>li{border-top:1px solid var(--border)}
 .runs summary{cursor:pointer;min-height:40px;padding:9px 0;word-break:break-word}
@@ -176,10 +185,10 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
 @media (max-width:600px){
   .mn-stats{grid-template-columns:1fr}
   .history .mn-head .filters{margin-left:0;width:100%}
-  .tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-  .tbl tr{display:block;padding:8px 0;border-bottom:1px solid var(--border)}
-  .tbl td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;text-align:right}
-  .tbl td[data-label]::before{content:attr(data-label);flex:none;color:var(--muted);font-weight:400;text-align:left}
+  .tbl th,.tbl td{padding:8px 4px}
+  .tbl .meter{width:72px}
+  form.scan .row button.primary{width:100%}
+  input[type=url]{flex-basis:100%}
 }
 </style>
 </head>
@@ -229,6 +238,23 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       </dl>
     </section>
 
+    <section class="card" id="progress" hidden aria-live="polite">
+      <div class="ph"><div class="spinner" aria-hidden="true"></div><span id="phText">Auditing…</span><span class="time" id="elapsed">0:00</span></div>
+      <ol class="steps" id="steps">
+        <li><span class="dot"></span>Loading the page in headless Chromium</li>
+        <li><span class="dot"></span>Scanning with axe-core</li>
+        <li><span class="dot"></span>Generating fixes</li>
+        <li><span class="dot"></span>Applying each fix and re-scanning to verify</li>
+      </ol>
+      <p class="hint">These steps are an estimate. The AI model box above is live.</p>
+      <div style="margin-top:12px"><button class="icon-btn" type="button" id="cancelBtn">Cancel</button></div>
+    </section>
+
+    <section class="card" id="error" role="alert" hidden>
+      <h2 id="errTitle">Something went wrong</h2>
+      <p id="errMsg"></p>
+    </section>
+
     <section class="card history" id="history" aria-labelledby="historyHeading" hidden>
       <div class="mn-head">
         <h2 id="historyHeading">Test history</h2>
@@ -243,28 +269,12 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       <div class="tbl" tabindex="0" role="region" aria-label="Model performance table">
         <table>
           <caption class="sr">How each model did in the chosen tests</caption>
-          <thead><tr><th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Succeeded</th><th scope="col">Failed</th><th scope="col">Time a call</th></tr></thead>
+          <thead><tr><th scope="col">Model</th><th scope="col">Calls answered</th><th scope="col">Avg. time</th></tr></thead>
           <tbody id="runModels"></tbody>
         </table>
       </div>
+      <details class="others" id="runOthers" hidden><summary id="runOthersTitle"></summary><ul id="runOthersList"></ul></details>
       <ol class="runs" id="runList" tabindex="0" aria-label="Chosen tests"></ol>
-    </section>
-
-    <section class="card" id="progress" hidden aria-live="polite">
-      <div class="ph"><div class="spinner" aria-hidden="true"></div><span id="phText">Auditing…</span><span class="time" id="elapsed">0:00</span></div>
-      <ol class="steps" id="steps">
-        <li><span class="dot"></span>Loading the page in headless Chromium</li>
-        <li><span class="dot"></span>Scanning with axe-core</li>
-        <li><span class="dot"></span>Generating fixes</li>
-        <li><span class="dot"></span>Applying each fix and re-scanning to verify</li>
-      </ol>
-      <p class="hint">The server does not stream progress, so these steps are an estimate of what it is doing.</p>
-      <div style="margin-top:12px"><button class="icon-btn" type="button" id="cancelBtn">Cancel</button></div>
-    </section>
-
-    <section class="card" id="error" role="alert" hidden>
-      <h2 id="errTitle">Something went wrong</h2>
-      <p id="errMsg"></p>
     </section>
 
     <section id="results" hidden aria-labelledby="resHeading">
@@ -411,7 +421,7 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
         showError(controller.signal.reason==="timeout"?"Scan timed out":"Scan cancelled",
           controller.signal.reason==="timeout"?"The scan took longer than 2 hours.":"You cancelled the scan. The server may keep working on it in the background.");
       } else {
-        showError("Can't reach the API","Is the server running? Start it with: uvicorn app.main:app --reload. ("+err.message+")");
+        showError("Can't reach the server","Check your connection and run the audit again. A free server can take a minute to wake up. ("+err.message+")");
       }
     }finally{
       clearTimeout(timeout);
@@ -429,7 +439,7 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     const mk=(n,l,cls)=>stats.append(el("div",{class:"card stat "+(cls||"")},el("div",{class:"n",text:String(n)}),el("div",{class:"l",text:l})));
     mk(d.total_violations_found,"Violations found");
     mk(d.violations_processed,"Processed");
-    mk(verified,"Fixes verified","good");
+    mk(verified,"Fixes verified",verified?"good":"");
     mk(review,"Need manual review");
     const share=d.violations_processed?Math.round(100*verified/d.violations_processed):0;
     const bar=el("span"); bar.style.width=share+"%";
@@ -483,6 +493,14 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       el("pre",{text}));
   }
 
+  function detail(text){
+    const p=el("p",{class:"detail"});
+    const found=text.match(/^([\s\S]*?)\s*\((https:\/\/dequeuniversity\.com\/[^\s)]+)\)\s*$/);
+    if(!found){ p.textContent=text; return p; }
+    p.append(found[1]+" · ",el("a",{href:found[2],target:"_blank",rel:"noopener",text:"How to fix this ↗"}));
+    return p;
+  }
+
   function card(x,open){
     const fx=x.fix;
     const head=el("summary",{class:"v-head"},
@@ -505,7 +523,7 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     if(fx.llm_validated) flags.append(el("span",{class:"flag",text:"LLM self-check passed"}));
     if(fx.needs_review) flags.append(el("span",{class:"flag review",text:"Contains an assumption — please review"}));
     if(flags.children.length) body.append(flags);
-    if(fx.detail) body.append(el("p",{class:"detail",text:fx.detail}));
+    if(fx.detail) body.append(detail(fx.detail));
     const box=el("details",{class:"card v"},head,body);
     if(open) box.open=true;
     box.addEventListener("toggle",syncExpand);

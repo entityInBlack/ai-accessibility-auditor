@@ -77,21 +77,22 @@
         }
         return [...all.values()].sort((a, b) => b.ok - a.ok || b.failed - a.failed);
     }
+    const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
     function tableRow(m) {
         const row = document.createElement("tr");
-        const values = [
-            ["Model", key(m)],
-            ["Calls", String(m.ok + m.failed)],
-            ["Succeeded", String(m.ok)],
-            ["Failed", String(m.failed)],
-            ["Time a call", perCall(m)],
-        ];
-        for (const [label, value] of values) {
+        const calls = m.ok + m.failed;
+        const meter = document.createElement("span");
+        meter.className = "meter";
+        meter.setAttribute("aria-hidden", "true");
+        const bar = document.createElement("span");
+        bar.style.width = Math.round((100 * m.ok) / calls) + "%";
+        meter.append(bar);
+        for (const value of [key(m), m.ok + " of " + calls, perCall(m)]) {
             const cell = document.createElement("td");
             cell.textContent = value;
-            cell.dataset.label = label;
             row.append(cell);
         }
+        row.children[1].append(meter);
         return row;
     }
     function runItem(run) {
@@ -102,8 +103,8 @@
         const list = document.createElement("ul");
         for (const m of totals([run])) {
             const line = document.createElement("li");
-            line.textContent = key(m) + ": " + m.ok + " succeeded, " + m.failed + " failed" +
-                (m.ok ? ", " + perCall(m) + " a call" : "");
+            line.textContent = key(m) + ": " + m.ok + " of " + count(m.ok + m.failed, "call") + " answered" +
+                (m.ok ? ", " + perCall(m) + " on average" : "");
             list.append(line);
         }
         box.append(title, list);
@@ -124,14 +125,23 @@
             : chosen.length === 1
                 ? describe(chosen[0])
                 : chosen.length + " tests · " + sum((r) => r.verified) + " of " + sum((r) => r.processed) + " fixes verified");
-        const rows = totals(chosen).map(tableRow);
+        const all = totals(chosen);
+        const silent = all.filter((m) => !m.ok);
+        const rows = all.filter((m) => m.ok).map(tableRow);
+        byId("runOthers").hidden = !silent.length;
+        say("runOthersTitle", count(silent.length, rows.length ? "other model" : "model") + " asked, no answer");
+        byId("runOthersList").replaceChildren(...silent.map((m) => {
+            const line = document.createElement("li");
+            line.textContent = key(m) + " (" + count(m.failed, "call") + ")";
+            return line;
+        }));
         const body = byId("runModels");
         body.replaceChildren(...rows);
         if (!rows.length) {
             const row = document.createElement("tr");
             const cell = document.createElement("td");
-            cell.colSpan = 5;
-            cell.textContent = "No model was needed.";
+            cell.colSpan = 3;
+            cell.textContent = silent.length ? "No model answered." : "No model was needed.";
             row.append(cell);
             body.append(row);
         }
