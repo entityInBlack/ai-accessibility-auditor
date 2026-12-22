@@ -183,7 +183,8 @@ footer{padding:24px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
 .runs summary{cursor:pointer;min-height:40px;padding:9px 0;word-break:break-word}
 .runs ul{margin:0 0 10px;padding-left:20px;font-size:.88rem;word-break:break-word}
 @media (max-width:600px){
-  .mn-stats{grid-template-columns:1fr}
+  .mn-stats{grid-template-columns:1fr 1fr;gap:8px}
+  .mn-stats>div:nth-child(2){grid-column:1/-1;order:3}
   .history .mn-head .filters{margin-left:0;width:100%}
   .tbl th,.tbl td{padding:8px 4px}
   .tbl .meter{width:72px}

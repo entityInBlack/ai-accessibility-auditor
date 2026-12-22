@@ -293,8 +293,8 @@ Never commit your `.env` file. It is already listed in `.gitignore` and `.docker
 - Results show summary counts, then one card per violation with the rule, WCAG criterion, severity, fix status, the original HTML, the suggested fix, and the explanation.
 - Filter by fix status or severity, copy any code block, and download the whole report as JSON.
 - Light and dark themes are supported.
-- The **AI model** box wakes up when a scan starts and shows the model being asked right now, how many calls it has had, how much of its limit is left (where known, otherwise "unknown") and how long it takes.
-- **Test history** keeps one entry per scan. Choose the last 1, 2 or 7 scans, or all, to compare how the models did: calls, successes, failures and time a call.
+- The **AI model** box wakes up when a scan starts and shows the model being asked right now, the API calls of this scan as they are made, a running clock, and how much of that model's limit is left (where known, otherwise "unknown").
+- **Test history** keeps one entry per scan. Choose the last 1, 2 or 7 scans, or all, to compare how the models did: calls answered and average time. Models that were asked but did not answer are folded away.
 
 The section is written in TypeScript (`ui/usage.ts`) and compiled to `app/static/usage.js`, which is committed, so running the app needs no Node. To rebuild it after a change: `npx -p typescript tsc -p ui`.
 

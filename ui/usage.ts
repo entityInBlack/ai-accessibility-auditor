@@ -56,6 +56,9 @@ interface Usage {
   let runs: Run[] = [];
   let last = 1; // tests shown in the history; 0 means all
   let drawn = ""; // what the history shows, so polling does not redraw it
+  let clickedAt = 0; // this browser's clock, when this task began
+  let took = 0; // how long the finished task ran, in ms
+  let named = false; // this task's first model has been shown
 
   const key = (m: Named): string => m.provider + " · " + m.model;
 
@@ -69,17 +72,36 @@ interface Usage {
     if (node.textContent !== text) node.textContent = text;
   }
 
-  function showStats(u: Usage, model: Named | null): void {
-    const row = model && u.models.find((m) => key(m) === key(model));
-    byId("modelStats").hidden = !row;
-    if (!row) return;
+  // calls this model got since the task began
+  const made = (m: ModelRow): number =>
+    Math.max(0, m.calls_week - ((before && before.get(key(m))) || 0));
 
-    const made = row.calls_week - ((before && before.get(key(row))) || 0);
-    say("mCalls", made + " in this task");
-    say("mCallsNote", row.calls_day + " in the last 24 h");
+  // the task's own clock: it runs while the scan does, then stays
+  function showTime(): void {
+    const s = Math.floor((scanning ? Date.now() - clickedAt : took) / 1000);
+    say("mTime", Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") +
+      (scanning ? " so far" : " in total"));
+  }
+
+  // the task's calls and time, with the limit and speed of the model shown
+  function showStats(u: Usage | null, model: Named | null): void {
+    byId("modelStats").hidden = !scanning && startedAt === null;
+    if (byId("modelStats").hidden) return;
+    showTime();
+
+    const total = u ? u.models.reduce((n, m) => n + made(m), 0) : 0;
+    say("mCalls", total + " in this task");
+    const row = u && model ? u.models.find((m) => key(m) === key(model)) : undefined;
+    say("mCallsNote", row ? made(row) + " by this model · " + row.calls_day + " in the last 24 h" : "");
 
     const meter = byId("mMeter");
-    meter.hidden = row.remaining === null || !row.limit;
+    meter.hidden = !row || row.remaining === null || !row.limit;
+    if (!row) {
+      say("mLimit", "–");
+      say("mLimitNote", "");
+      say("mTimeNote", "");
+      return;
+    }
     if (row.remaining !== null) {
       say("mLimit", row.remaining + (row.limit === null ? "" : " of " + row.limit) + " left");
       say("mLimitNote", String(row.limit_source));
@@ -94,11 +116,13 @@ interface Usage {
         : "last call hit a limit; " + row.limit + " a day, " + row.limit_source);
     }
 
-    say("mTime", row.average_seconds === null ? "–" : row.average_seconds + " s a call");
-    const waiting = u.running.find((r) => key(r) === key(row));
+    const average = row.average_seconds === null
+      ? "no answer from this model yet"
+      : row.average_seconds + " s a call on average";
+    const waiting = u && u.running.find((r) => key(r) === key(row));
     say("mTimeNote", waiting
-      ? "this call: " + Math.max(0, Math.round(u.now - waiting.since)) + " s so far"
-      : row.average_seconds === null ? "no answer from it yet" : "on average");
+      ? average + " · this call: " + Math.max(0, Math.round(u!.now - waiting.since)) + " s"
+      : average);
   }
 
   const clock = (at: number): string => {
@@ -234,9 +258,12 @@ interface Usage {
       setMode("working");
       const model = u.running[0] || answered;
       say("usageNow", model ? "Current model: " + fullName(model) : "Waiting for a model…");
-      const appearing = byId("modelStats").hidden;
       showStats(u, model);
-      if (appearing && !byId("modelStats").hidden) reveal();
+      // the box grows when the first model's numbers arrive: show all of it
+      if (model && !named) {
+        named = true;
+        reveal();
+      }
     } else if (startedAt !== null) {
       setMode("done");
       // a test that ended after this task began and asked no model at all
@@ -274,17 +301,23 @@ interface Usage {
   // a task runs while the scan button is disabled: follow it closely
   const scanButton = byId("scanBtn") as HTMLButtonElement;
   let timer: number | undefined;
+  let tick: number | undefined;
   new MutationObserver(() => {
     if (scanButton.disabled === scanning) return;
     scanning = scanButton.disabled;
     window.clearInterval(timer);
+    window.clearInterval(tick);
+    if (!scanning) took = Date.now() - clickedAt;
     if (scanning) {
+      clickedAt = Date.now();
+      named = false;
       startedAt = null;
       before = null;
       setMode("working");
       say("usageNow", "Waiting for a model…");
-      byId("modelStats").hidden = true;
+      showStats(null, null);
       reveal();
+      tick = window.setInterval(showTime, 500);
       timer = window.setInterval(() => void load(), 1500);
     }
     void load();
