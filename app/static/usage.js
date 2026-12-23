@@ -219,9 +219,11 @@
         else {
             setMode("idle");
             showStats(u, null);
-            say("usageNow", u.current
-                ? "Last used: " + fullName(u.current)
-                : "Run an audit to see which model is working.");
+            say("usageNow", scanButton.hasAttribute("data-queued")
+                ? "Your scan starts after the one now running."
+                : u.current
+                    ? "Last used: " + fullName(u.current)
+                    : "Run an audit to see which model is working.");
         }
     }
     async function load() {
@@ -258,13 +260,20 @@
             if (scanButton.disabled)
                 showTime();
         }
-        if (scanButton.disabled === scanning)
+        // a scan still waiting for its turn is not being worked on
+        const queued = scanButton.hasAttribute("data-queued");
+        const busy = scanButton.disabled && !queued;
+        if (busy === scanning)
             return;
-        scanning = scanButton.disabled;
+        scanning = busy;
         window.clearInterval(timer);
         window.clearInterval(tick);
         if (!scanning)
             took = Date.now() - clickedAt;
+        if (queued) {
+            startedAt = null;
+            before = null;
+        }
         if (scanning) {
             clickedAt = Date.now();
             named = false;
@@ -278,7 +287,7 @@
             timer = window.setInterval(() => void load(), 1500);
         }
         void load();
-    }).observe(scanButton, { attributes: true, attributeFilter: ["disabled", "data-paused"] });
+    }).observe(scanButton, { attributes: true, attributeFilter: ["disabled", "data-paused", "data-queued"] });
     byId("runFilters").addEventListener("click", (e) => {
         const button = e.target.closest("button");
         if (!button)

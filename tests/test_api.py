@@ -71,6 +71,14 @@ class ScanEndpointTests(unittest.TestCase):
         with mock.patch.object(main, "fix_page", return_value=REPORT):
             self.assertEqual(self.post().status_code, 200)
 
+    def test_a_page_checked_only_in_part_is_reported(self):
+        report = {**REPORT, "page_elements": 22000, "checked_elements": 6000}
+        with mock.patch.object(main, "fix_page", return_value=report):
+            body = self.post().json()
+        self.assertEqual(body["partial"], {"page_elements": 22000, "checked_elements": 6000})
+        with mock.patch.object(main, "fix_page", return_value=REPORT):
+            self.assertNotIn("partial", self.post().json())
+
     def test_no_cors_headers(self):
         r = self.client.get("/health", headers={"Origin": "https://evil.example"})
         self.assertNotIn("access-control-allow-origin", r.headers)

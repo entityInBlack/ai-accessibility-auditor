@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import io
 import logging
 import os
@@ -11,6 +12,7 @@ from axe_playwright_python.sync_playwright import Axe
 from PIL import Image
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from app.fixer.generator import generate_attribute_fix, generate_fix
 from app.fixer.llm import SUPPORTS_IMAGES, LLMUnavailable
@@ -20,13 +22,26 @@ from app.security import SSRFBlocked, assert_public_host
 
 logger = logging.getLogger("accesspilot")
 
-CHROMIUM_ARGS = ["--no-sandbox"] if os.environ.get("CHROMIUM_NO_SANDBOX") == "1" else []
+# The free host has 512 MB. A smaller JavaScript heap and fewer renderer
+# processes let one scan fit (measured: a 22,000-element page needed 750 MB).
+CHROMIUM_ARGS = [
+    "--js-flags=--max-old-space-size=160 --max-semi-space-size=2",
+    "--renderer-process-limit=1",
+    "--disable-site-isolation-trials",
+]
+if os.environ.get("CHROMIUM_NO_SANDBOX") == "1":
+    CHROMIUM_ARGS.append("--no-sandbox")
 
 PAGE_LOAD_TIMEOUT_S = int(os.environ.get("PAGE_LOAD_TIMEOUT_S", "120"))
 PAGE_LOAD_TIMEOUT_MS = PAGE_LOAD_TIMEOUT_S * 1000
 NODE_TIMEOUT_MS = 10_000
 SCAN_TIME_BUDGET_S = int(os.environ.get("SCAN_TIME_BUDGET_S", "240"))
 MAX_VIOLATIONS_PROCESSED = 20
+# The audit's memory grows with the page, so a bigger page is checked only up
+# to this many elements. 0 means no limit.
+MAX_PAGE_ELEMENTS = int(os.environ.get("MAX_PAGE_ELEMENTS", "5000"))
+# How long to wait, after the page has loaded, for its network to go quiet.
+SETTLE_TIMEOUT_MS = 30_000
 
 
 class ScanTimeout(Exception):
@@ -94,6 +109,19 @@ _REVERT_JS = """
 """
 
 _DOCUMENT_LEVEL = {"html", "body"}
+
+# Removes everything after the first `limit` elements. Returns the page's full
+# element count when something was removed.
+_TRIM_JS = """
+(limit) => {
+  const total = document.getElementsByTagName('*').length;
+  if (total <= limit || !document.body) return null;
+  const inBody = [...document.body.getElementsByTagName('*')];
+  const keep = Math.max(0, limit - (total - inBody.length));
+  for (let i = inBody.length - 1; i >= keep; i--) inBody[i].remove();
+  return total;
+}
+"""
 
 
 _SURROUNDING_JS = r"""
@@ -409,7 +437,14 @@ def _install_request_guard(page: Page, blocked: list[str]) -> None:
     def handle(route: Route) -> None:
         request = route.request
         if allowed(request.url):
-            route.continue_()
+            # The audit never looks inside frames (mostly adverts) or plays
+            # media, and both cost a lot of memory, so neither is loaded.
+            if request.is_navigation_request() and request.frame.parent_frame is not None:
+                route.fulfill(body="", content_type="text/html")
+            elif request.resource_type == "media":
+                route.abort("blockedbyclient")
+            else:
+                route.continue_()
             return
         # Only a blocked page navigation explains a failed load. A blocked
         # image or script must not turn a slow page into an SSRF error.
@@ -459,11 +494,11 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=CHROMIUM_ARGS)
         try:
-            page = browser.new_page()
+            page = browser.new_page(service_workers="block")
             if url.startswith(("http://", "https://")):
                 _install_request_guard(page, blocked)
             try:
-                page.goto(url, wait_until="networkidle", timeout=PAGE_LOAD_TIMEOUT_MS)
+                page.goto(url, wait_until="load", timeout=PAGE_LOAD_TIMEOUT_MS)
             except Exception as e:
                 if blocked:
                     raise SSRFBlocked(
@@ -476,7 +511,16 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
                     f"within {PAGE_LOAD_TIMEOUT_S}s."
                 ) from e
 
+            # Pages with adverts or live feeds never go quiet; audit them anyway.
+            with contextlib.suppress(PlaywrightTimeoutError):
+                page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
+
             page.set_default_timeout(NODE_TIMEOUT_MS)
+            page_elements = None
+            if MAX_PAGE_ELEMENTS:
+                page_elements = page.evaluate(_TRIM_JS, MAX_PAGE_ELEMENTS)
+            if page_elements:  # free the removed elements before the audit
+                page.context.new_cdp_session(page).send("HeapProfiler.collectGarbage")
             violations = Axe().run(page).response["violations"]
 
             all_pairs = [
@@ -515,4 +559,7 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
         "total_violations_found": total_found,
         "violations_processed": len(results),
         "results": results,
+        # set only when the page was too big to check in full
+        "page_elements": page_elements,
+        "checked_elements": MAX_PAGE_ELEMENTS if page_elements else None,
     }

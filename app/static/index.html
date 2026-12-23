@@ -525,7 +525,8 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
   }
 
   function startProgress(){
-    $("progress").hidden=false;
+    clearInterval(timer); clearTimeout(stepTimer);
+    $("progress").hidden=false; $("pauseBtn").hidden=false; $("scanBtn").removeAttribute("data-queued");
     const items=[...$("steps").children];
     items.forEach(li=>li.className="");
     let i=0; items[0].classList.add("active"); pipe(0);
@@ -546,8 +547,24 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
   }
   function stopProgress(){
     clearInterval(timer); clearTimeout(stepTimer);
-    $("progress").hidden=true; pipe(-1);
+    $("progress").hidden=true; pipe(-1); $("scanBtn").removeAttribute("data-queued");
     showPaused(false); scanId=null;
+  }
+
+  // another scan holds the server: this one is sent again until it is taken
+  function showQueued(){
+    clearTimeout(stepTimer);
+    $("scanBtn").setAttribute("data-queued","");
+    [...$("steps").children].forEach(li=>li.className=""); pipe(-1);
+    $("pauseBtn").hidden=true;
+    $("phText").textContent="Another scan is running. Yours starts by itself when it finishes.";
+  }
+  function sleep(ms,signal){
+    return new Promise((done,fail)=>{
+      const stop=()=>{ clearTimeout(t); fail(signal.reason); };
+      const t=setTimeout(()=>{ signal.removeEventListener("abort",stop); done(); },ms);
+      signal.addEventListener("abort",stop,{once:true});
+    });
   }
 
   // the server holds the scan between two issues while it is paused
@@ -591,10 +608,20 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     scanId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
     const timeout=setTimeout(()=>controller.abort("timeout"),130*60*1000); // above the server's 2 h budget
     try{
-      const res=await fetch(apiBase()+"/scan",{
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({url,scan_id:scanId}), signal:controller.signal
-      });
+      let res, queued=false;
+      for(;;){
+        // a busy server refuses at once; one that took the scan stays silent while it works
+        const taken=queued?setTimeout(()=>{ queued=false; startProgress(); },4000):null;
+        try{
+          res=await fetch(apiBase()+"/scan",{
+            method:"POST", headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({url,scan_id:scanId}), signal:controller.signal
+          });
+        }finally{ clearTimeout(taken); }
+        if(res.status!==429) break;
+        queued=true; showQueued();
+        await sleep(10000,controller.signal);
+      }
       let body=null;
       try{ body=await res.json(); }catch(_){}
       if(!res.ok){
@@ -627,6 +654,8 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     }
   });
   $("cancelBtn").addEventListener("click",()=>{ if(scanId) tell("stop"); if(controller) controller.abort("user"); });
+  // a closed or reloaded page must not keep the server busy
+  window.addEventListener("pagehide",()=>{ if(scanId) navigator.sendBeacon(apiBase()+"/scan/"+scanId+"/stop"); });
 
   function countUp(node,to,suffix){
     if(calm.matches || !to){ node.textContent=to+suffix; return; }
@@ -699,6 +728,8 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     const cap=$("capNotice"), notes=[];
     if(v.some(x=>(x.fix.detail||"").includes("usage limit")))
       notes.push("The AI usage limit is used up, so some fixes could not be generated. Try again later.");
+    if(d.partial)
+      notes.push("This page is very large ("+d.partial.page_elements.toLocaleString("en-US")+" elements), so only its first "+d.partial.checked_elements.toLocaleString("en-US")+" were checked.");
     if(d.total_violations_found>d.violations_processed)
       notes.push("Only the "+d.violations_processed+" most severe of "+d.total_violations_found+" violations were processed (limits on scan size and time).");
     cap.hidden=!notes.length;

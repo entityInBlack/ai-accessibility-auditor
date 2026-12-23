@@ -125,7 +125,7 @@ Deliver, for any public page, a report in which every suggested fix has been app
 | FR-19 | The system shall not attempt an automatic fix on an element inside an iframe or shadow DOM, and shall report it as `manual_review` explaining why. |
 | FR-20 | The system shall not attempt an LLM fix on a document-level violation (`html`, `body`), and shall report it as `manual_review`. |
 | FR-21 | The system shall continue with the remaining elements when one element cannot be processed, and shall report that element with status `error`, unless the failure is an LLM-availability failure, which shall abort the scan with `502`. |
-| FR-22 | The system shall allow at most `MAX_CONCURRENT_SCANS` (default 2) scans to run at once and shall answer further requests with `429` and a `Retry-After: 30` header, releasing the slot when the scan ends, including on failure. |
+| FR-22 | The system shall allow at most `MAX_CONCURRENT_SCANS` (default 1) scans to run at once and shall answer further requests with `429` and a `Retry-After: 30` header, releasing the slot when the scan ends, including on failure. |
 | FR-23 | The system shall return `502` with a generic message when the LLM provider is unreachable, misconfigured, or rejects the API key, and shall not include the provider's detail in the response body. |
 | FR-24 | The system shall serve the web UI at `GET /` and a health response `{"status": "ok"}` at `GET /health`. |
 | FR-25 | The system shall read `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` and `LLM_TIMEOUT` from the environment at call time, so that a `.env` file created or edited after the process started takes effect without a restart. |
@@ -141,7 +141,7 @@ Deliver, for any public page, a report in which every suggested fix has been app
 | Reliability | LLM calls move to the next model on rate limits, transient 5xx responses and timeouts, and retry 3 times with a capped backoff when no other model is ready; a failed verification rescan degrades to `not_verified` instead of a wrong `verified`; one unprocessable element does not abort the scan. |
 | Security | The target URL is resolved and rejected unless every address is globally routable, and every request the page makes is checked by the same guard; the LLM's returned HTML is parsed and rejected if it contains script-like tags, event handlers, or `javascript:` URLs; error responses carry generic messages and details go to the server log only. |
 | Privacy | The system stores nothing: no database, no scan history, no per-user data. The LLM provider receives the violating element's HTML, a short slice of its surrounding context, and the axe rule metadata for that element. |
-| Scalability | One process, `MAX_CONCURRENT_SCANS` concurrent scans (default 2). Horizontal scaling is out of scope for v1. |
+| Scalability | One process, `MAX_CONCURRENT_SCANS` concurrent scans (default 1). Horizontal scaling is out of scope for v1. |
 | Observability | Failures are logged through the `accesspilot` logger with the offending URL or selector; the log is the only place provider detail appears. |
 | Maintainability | `ruff check .` reports no findings; the 51-test suite runs offline, without an LLM key. |
 | Portability | Runs on Linux, macOS, and Windows (Python 3.12+); the Docker image is `linux/amd64`-family with Chromium bundled and needs no host Playwright install. |

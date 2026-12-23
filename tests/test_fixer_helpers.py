@@ -104,6 +104,31 @@ class RequestGuardTests(unittest.TestCase):
         self.assertEqual(self._blocked_after(False), [])
         self.assertEqual(self._blocked_after(True, parent_frame=mock.Mock()), [])
 
+    def _handled(self, resource_type: str, parent_frame=None):
+        (page, _), route = self._page(), mock.Mock()
+        fixer._install_request_guard(page, [])
+        handle = page.route.call_args.args[1]
+        route.request.url = "https://example.com/x"
+        route.request.resource_type = resource_type
+        route.request.is_navigation_request.return_value = resource_type == "document"
+        route.request.frame.parent_frame = parent_frame
+        with mock.patch.object(fixer, "assert_public_host"):
+            handle(route)
+        return route
+
+    def test_frames_and_media_are_not_loaded(self):
+        frame = self._handled("document", parent_frame=mock.Mock())
+        frame.fulfill.assert_called_once()
+        frame.continue_.assert_not_called()
+        media = self._handled("media")
+        media.abort.assert_called_once()
+        media.continue_.assert_not_called()
+
+    def test_the_page_itself_and_its_images_are_loaded(self):
+        for resource_type in ("document", "image", "stylesheet"):
+            with self.subTest(resource_type):
+                self._handled(resource_type).continue_.assert_called_once()
+
 
 @unittest.skipIf(fixer is None, "axe_playwright_python not installed")
 class RescanTests(unittest.TestCase):

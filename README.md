@@ -115,7 +115,8 @@ A fix can also carry `needs_review: true` when it embeds an assumption worth a h
 
 - At most 20 violating elements are processed per scan, most severe first. The full count is still reported as `total_violations_found`.
 - A scan stops processing new elements after `SCAN_TIME_BUDGET_S` seconds (default 240).
-- At most `MAX_CONCURRENT_SCANS` scans run at once (default 2); extra requests get HTTP 429.
+- At most `MAX_CONCURRENT_SCANS` scans run at once (default 1); extra requests get HTTP 429, and the page then waits and starts the scan by itself. Closing or reloading the page stops its scan.
+- A page with more than `MAX_PAGE_ELEMENTS` elements (default 5000) is checked only up to that many, and the result says so. This keeps a scan inside 512 MB.
 - A model that is rate limited, busy (500, 502, 503, 504), silent past `LLM_TIMEOUT` or unreachable is swapped at once for the next one in the list and left alone for a while (until `Retry-After` for a rate limit; if the server names no time, 10 s, doubling up to 60 s while it keeps refusing). Within one request, every ready model gets a turn before one that already failed is tried again. With no other model ready, the call is retried up to 3 times on rate limits and transient server errors. When every model is used up, the affected fixes say so in their `detail`.
 - The verification rescan is scoped to the single element that was fixed, so a fix is judged on its own element rather than on axe's description of it. A rescan that cannot be completed is reported as `not_verified`, never as `verified`.
 
@@ -279,7 +280,8 @@ Set these in `.env` (local) or through `env_file` (Docker). Only `LLM_API_KEY` i
 | `KEYLESS_PROVIDERS` | unset | `ovh`, `kilo` or both: backup services that need no key, tried last. Page content is sent to them |
 | `SANITY_CHECK` | `1` | Set to `0` to skip the second (self-check) LLM call per violation |
 | `DEFAULT_PAGE_LANG` | `en` | Fallback language for `html-has-lang` fixes |
-| `MAX_CONCURRENT_SCANS` | `2` | Scans allowed to run at once before the API answers 429 |
+| `MAX_CONCURRENT_SCANS` | `1` | Scans allowed to run at once before the API answers 429 |
+| `MAX_PAGE_ELEMENTS` | `5000` | Elements checked on a very large page; `0` means no limit |
 | `PAGE_LOAD_TIMEOUT_S` | `120` | Seconds the target page has to load before the scan gives up with a 504 |
 | `SCAN_TIME_BUDGET_S` | `240` | Seconds after which a scan stops processing further elements |
 | `DATABASE_URL` | unset | Postgres connection string (for example a free Neon database). Keeps the model counts and the test history across restarts. Unset means memory only |

@@ -29,7 +29,7 @@ app = FastAPI(
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_URL_LENGTH = 2048
 
-MAX_CONCURRENT_SCANS = int(os.environ.get("MAX_CONCURRENT_SCANS", "2"))
+MAX_CONCURRENT_SCANS = int(os.environ.get("MAX_CONCURRENT_SCANS", "1"))
 _scan_slots = threading.BoundedSemaphore(MAX_CONCURRENT_SCANS)
 # A paused scan keeps its browser and its slot, so it is not held for ever.
 MAX_PAUSE_S = 600
@@ -196,7 +196,16 @@ def scan(req: ScanRequest):
             _controls.pop(req.scan_id, None)
         _scan_slots.release()
 
+    partial = {}
+    if report.get("page_elements"):
+        partial = {
+            "partial": {
+                "page_elements": report["page_elements"],
+                "checked_elements": report["checked_elements"],
+            }
+        }
     return {
+        **partial,
         "url": req.url,
         "wcag_level": "AA",
         "total_violations_found": report["total_violations_found"],
