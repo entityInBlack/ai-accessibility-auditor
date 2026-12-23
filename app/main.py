@@ -225,6 +225,8 @@ def _run_scan(req: ScanRequest, control: ScanControl):
         }
     if report.get("stopped_for_memory"):
         partial["stopped_for_memory"] = True
+    if report.get("without_scripts"):
+        partial["without_scripts"] = True
     return {
         **partial,
         "url": req.url,

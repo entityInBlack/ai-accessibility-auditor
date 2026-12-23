@@ -439,12 +439,15 @@ def _sort_key(pair: tuple[dict, dict]) -> tuple[int, tuple[int, ...]]:
     return (severity_rank, tuple(int(part) for part in wcag.split(".")))
 
 
-def _install_request_guard(page: Page, blocked: list[str]) -> None:
+def _install_request_guard(
+    page: Page, blocked: list[str], scripts: bool = True
+) -> None:
     """Abort every request to a non-public address, including redirect hops.
 
     `page.route` only sees the first URL of a redirect chain, so a public page
     could redirect the browser to an internal one. A DevTools session pauses
-    each hop as well. `blocked` collects blocked page navigations only.
+    each hop as well. `blocked` collects blocked page navigations only. With
+    `scripts` off the page's script files are not loaded.
     """
     host_ok: dict[str, bool] = {}
 
@@ -470,7 +473,9 @@ def _install_request_guard(page: Page, blocked: list[str]) -> None:
             # media, and both cost a lot of memory, so neither is loaded.
             if request.is_navigation_request() and request.frame.parent_frame is not None:
                 route.fulfill(body="", content_type="text/html")
-            elif request.resource_type == "media":
+            elif request.resource_type == "media" or (
+                request.resource_type == "script" and not scripts
+            ):
                 route.abort("blockedbyclient")
             else:
                 route.continue_()
@@ -514,6 +519,30 @@ def _error_result(violation: dict, node: dict) -> dict:
 
 
 def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> dict:
+    """Scan and fix a page.
+
+    One too heavy to load, or to finish even one of its issues, is tried once
+    more without its scripts.
+    """
+    first = None
+    try:
+        first = _scan_page(fixture_path, wait_turn, scripts=True)
+        if first["results"] or not first["stopped_for_memory"]:
+            return first
+    except PageTooHeavy:
+        pass
+    logger.warning("Checking %s again without its scripts", fixture_path)
+    try:
+        return _scan_page(fixture_path, wait_turn, scripts=False)
+    except PageTooHeavy:
+        if first is None:
+            raise
+        return first
+
+
+def _scan_page(
+    fixture_path: str, wait_turn: Callable[[], bool] | None, scripts: bool
+) -> dict:
     url = resolve_target(fixture_path)
     results = []
     blocked: list[str] = []
@@ -525,7 +554,7 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
         try:
             page = browser.new_page(service_workers="block")
             if url.startswith(("http://", "https://")):
-                _install_request_guard(page, blocked)
+                _install_request_guard(page, blocked, scripts)
             try:
                 page.goto(url, wait_until="load", timeout=PAGE_LOAD_TIMEOUT_MS)
             except Exception as e:
@@ -610,4 +639,5 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
         "page_elements": page_elements,
         "checked_elements": MAX_PAGE_ELEMENTS if page_elements else None,
         "stopped_for_memory": guard.tripped,
+        "without_scripts": not scripts,
     }

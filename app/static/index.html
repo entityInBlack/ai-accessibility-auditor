@@ -730,6 +730,8 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
       notes.push("The AI usage limit is used up, so some fixes could not be generated. Try again later.");
     if(d.stopped_for_memory)
       notes.push("This page needs more memory than the server has, so the scan stopped early.");
+    if(d.without_scripts)
+      notes.push("This page is too heavy to check with its scripts, so it was checked without them. What the scripts add was not checked.");
     if(d.partial)
       notes.push("This page is very large ("+d.partial.page_elements.toLocaleString("en-US")+" elements), so only its first "+d.partial.checked_elements.toLocaleString("en-US")+" were checked.");
     if(d.total_violations_found>d.violations_processed)
