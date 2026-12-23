@@ -39,6 +39,15 @@ class MemoryGuardTests(unittest.TestCase):
             with memory.MemoryGuard() as guard:
                 self.assertIsNone(guard._thread)
 
+    def test_memory_is_tight_well_before_the_limit(self):
+        _files(self.root, {"memory.max": str(512 * 2**20)})
+        for used, tight in ((250, False), (350, True)):
+            stat = f"anon {used * 2**20}\nshmem 0\nkernel 0\n"
+            _files(self.root, {"memory.stat": stat})
+            with memory.MemoryGuard() as guard:
+                self.assertEqual(guard.tight(), tight)
+        self.assertFalse(memory.MemoryGuard().tight())
+
     def test_only_this_programs_renderers_are_found(self):
         me = os.getpid()
         tree = {  # pid: (parent, command)

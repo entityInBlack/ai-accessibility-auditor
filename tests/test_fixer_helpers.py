@@ -104,9 +104,9 @@ class RequestGuardTests(unittest.TestCase):
         self.assertEqual(self._blocked_after(False), [])
         self.assertEqual(self._blocked_after(True, parent_frame=mock.Mock()), [])
 
-    def _handled(self, resource_type: str, parent_frame=None):
+    def _handled(self, resource_type: str, parent_frame=None, **limits):
         (page, _), route = self._page(), mock.Mock()
-        fixer._install_request_guard(page, [])
+        fixer._install_request_guard(page, [], **limits)
         handle = page.route.call_args.args[1]
         route.request.url = "https://example.com/x"
         route.request.resource_type = resource_type
@@ -124,10 +124,39 @@ class RequestGuardTests(unittest.TestCase):
         media.abort.assert_called_once()
         media.continue_.assert_not_called()
 
+    def test_only_page_and_style_are_loaded_when_memory_is_tight(self):
+        for kind in ("script", "image", "xhr", "font"):
+            left_out = []
+            route = self._handled(kind, tight=lambda: True, left_out=left_out)
+            route.abort.assert_called_once()
+            self.assertEqual(left_out, [kind])
+        for kind in ("document", "stylesheet"):
+            self._handled(kind, tight=lambda: True).continue_.assert_called_once()
+
     def test_the_page_itself_and_its_images_are_loaded(self):
         for resource_type in ("document", "image", "stylesheet"):
             with self.subTest(resource_type):
                 self._handled(resource_type).continue_.assert_called_once()
+
+
+@unittest.skipIf(fixer is None, "axe_playwright_python not installed")
+class ReloadDuringAuditTests(unittest.TestCase):
+    def _audit(self, *outcomes):
+        page = mock.MagicMock()
+        page.evaluate.return_value = None  # small enough, nothing trimmed
+        with mock.patch.object(fixer, "Axe") as axe:
+            axe.return_value.run.side_effect = list(outcomes)
+            return fixer._audit(page)
+
+    def test_a_reloaded_page_is_audited_again(self):
+        gone = fixer.PlaywrightError("Execution context was destroyed")
+        done = mock.Mock(response={"violations": []})
+        self.assertEqual(self._audit(gone, done), ([], None))
+
+    def test_a_page_that_keeps_reloading_fails(self):
+        gone = fixer.PlaywrightError("Execution context was destroyed")
+        with self.assertRaises(fixer.PlaywrightError):
+            self._audit(*[gone] * fixer.AUDIT_ATTEMPTS)
 
 
 @unittest.skipIf(fixer is None, "axe_playwright_python not installed")

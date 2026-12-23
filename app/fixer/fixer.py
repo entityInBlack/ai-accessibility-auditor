@@ -46,6 +46,7 @@ SETTLE_TIMEOUT_MS = 30_000
 # After this many issues in a row that no AI model would answer, the scan stops
 # asking, so that used-up limits do not hold the server for a long time.
 MAX_UNANSWERED_ISSUES = 3
+AUDIT_ATTEMPTS = 3
 AI_SKIPPED_MESSAGE = (
     f"Not sent to the AI: no model answered {MAX_UNANSWERED_ISSUES} issues in a "
     "row, so the usage limit is taken to be used up. Try again later."
@@ -189,6 +190,13 @@ def is_blank_image(png: bytes) -> bool:
         logger.warning("Could not read the image bytes", exc_info=True)
         return False
     return colors is not None and len(colors) == 1
+
+
+def _is_shown(page: Page, selector: str) -> bool:
+    """False for an <img> whose picture never arrived: there is nothing to see."""
+    return page.locator(selector).evaluate(
+        "(el) => el.tagName !== 'IMG' || (el.complete && el.naturalWidth > 0)"
+    )
 
 
 def build_violation_context(
@@ -340,7 +348,7 @@ def fix_and_verify_node(
     if rule.get("mode") == "attribute":
         attribute = rule["attribute"]
         image_b64 = None
-        if rule.get("vision"):
+        if rule.get("vision") and _is_shown(page, selector):
             png = element_screenshot(page, selector)
             if png is not None:
                 if attribute == "alt" and is_blank_image(png):
@@ -439,12 +447,19 @@ def _sort_key(pair: tuple[dict, dict]) -> tuple[int, tuple[int, ...]]:
     return (severity_rank, tuple(int(part) for part in wcag.split(".")))
 
 
-def _install_request_guard(page: Page, blocked: list[str]) -> None:
+def _install_request_guard(
+    page: Page,
+    blocked: list[str],
+    tight: Callable[[], bool] = lambda: False,
+    left_out: list[str] | None = None,
+) -> None:
     """Abort every request to a non-public address, including redirect hops.
 
     `page.route` only sees the first URL of a redirect chain, so a public page
     could redirect the browser to an internal one. A DevTools session pauses
-    each hop as well. `blocked` collects blocked page navigations only.
+    each hop as well. `blocked` collects blocked page navigations only. While
+    `tight()` only the page and its style sheets are loaded; `left_out` collects
+    the kind of everything else.
     """
     host_ok: dict[str, bool] = {}
 
@@ -471,6 +486,10 @@ def _install_request_guard(page: Page, blocked: list[str]) -> None:
             if request.is_navigation_request() and request.frame.parent_frame is not None:
                 route.fulfill(body="", content_type="text/html")
             elif request.resource_type == "media":
+                route.abort("blockedbyclient")
+            elif request.resource_type not in ("document", "stylesheet") and tight():
+                if left_out is not None:
+                    left_out.append(request.resource_type)
                 route.abort("blockedbyclient")
             else:
                 route.continue_()
@@ -513,10 +532,40 @@ def _error_result(violation: dict, node: dict) -> dict:
     return result
 
 
+def _collect_garbage(page: Page) -> None:
+    session = page.context.new_cdp_session(page)
+    session.send("HeapProfiler.collectGarbage")
+    session.detach()
+
+
+def _audit(page: Page) -> tuple[list[dict], int | None]:
+    """Trim an oversized page and run axe on it.
+
+    Some pages (yahoo.com) reload themselves now and then. The audit breaks
+    when that happens under it, so the reloaded page is audited instead.
+    Returns the violations and, for a trimmed page, its element count.
+    """
+    for attempt in range(1, AUDIT_ATTEMPTS + 1):
+        try:
+            page_elements = None
+            if MAX_PAGE_ELEMENTS:
+                page_elements = page.evaluate(_TRIM_JS, MAX_PAGE_ELEMENTS)
+            if page_elements:  # free the removed elements before the audit
+                _collect_garbage(page)
+            return Axe().run(page).response["violations"], page_elements
+        except PlaywrightError as e:
+            if "context was destroyed" not in str(e) or attempt == AUDIT_ATTEMPTS:
+                raise
+            logger.warning("The page reloaded during the audit; auditing it again")
+            with contextlib.suppress(PlaywrightTimeoutError):
+                page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
+
+
 def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> dict:
     url = resolve_target(fixture_path)
     results = []
     blocked: list[str] = []
+    left_out: list[str] = []  # not downloaded, to save memory
     started = time.monotonic()
     paused = 0.0
 
@@ -525,7 +574,7 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
         try:
             page = browser.new_page(service_workers="block")
             if url.startswith(("http://", "https://")):
-                _install_request_guard(page, blocked)
+                _install_request_guard(page, blocked, guard.tight, left_out)
             try:
                 page.goto(url, wait_until="load", timeout=PAGE_LOAD_TIMEOUT_MS)
             except Exception as e:
@@ -547,12 +596,7 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
                 page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
 
             page.set_default_timeout(NODE_TIMEOUT_MS)
-            page_elements = None
-            if MAX_PAGE_ELEMENTS:
-                page_elements = page.evaluate(_TRIM_JS, MAX_PAGE_ELEMENTS)
-            if page_elements:  # free the removed elements before the audit
-                page.context.new_cdp_session(page).send("HeapProfiler.collectGarbage")
-            violations = Axe().run(page).response["violations"]
+            violations, page_elements = _audit(page)
 
             all_pairs = [
                 (violation, node)
@@ -595,6 +639,8 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
                 if guard.tripped:  # the page is gone: this issue was not finished
                     break
                 results.append(result)
+                if guard.tight():  # each check leaves garbage behind
+                    _collect_garbage(page)
         except PlaywrightError as e:
             if guard.tripped:
                 raise PageTooHeavy(TOO_HEAVY_MESSAGE) from e
@@ -610,4 +656,5 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
         "page_elements": page_elements,
         "checked_elements": MAX_PAGE_ELEMENTS if page_elements else None,
         "stopped_for_memory": guard.tripped,
+        "limited_load": bool(left_out),
     }

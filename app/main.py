@@ -225,6 +225,8 @@ def _run_scan(req: ScanRequest, control: ScanControl):
         }
     if report.get("stopped_for_memory"):
         partial["stopped_for_memory"] = True
+    if report.get("limited_load"):
+        partial["limited_load"] = True
     return {
         **partial,
         "url": req.url,

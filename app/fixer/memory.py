@@ -19,6 +19,9 @@ _PROC = Path("/proc")
 # ordinary heavy pages peak near 480 MB, the kernel has killed from 494 MB.
 _HEADROOM_MB = 22
 _POLL_S = 0.02
+# This far below the limit a page may not download any more. On yahoo.com late
+# adverts and scripts took 300 MB to over 512 MB before the audit could start.
+_SPARE_MB = 212
 
 
 def limit_mb() -> int | None:
@@ -72,6 +75,7 @@ class MemoryGuard:
 
     def __init__(self) -> None:
         self.tripped = False
+        self._save_above: int | None = None
         self._done = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -84,11 +88,16 @@ class MemoryGuard:
         if limit is None:
             logger.warning("Memory guard is off: no memory limit found")
             return self
+        self._save_above = limit - _SPARE_MB
         self._thread = threading.Thread(
             target=self._watch, args=(limit - _HEADROOM_MB,), daemon=True
         )
         self._thread.start()
         return self
+
+    def tight(self) -> bool:
+        """True when so much memory is in use that the page should get no more."""
+        return self._save_above is not None and used_mb() > self._save_above
 
     def __exit__(self, *exc) -> None:
         self._done.set()
