@@ -104,9 +104,9 @@ class RequestGuardTests(unittest.TestCase):
         self.assertEqual(self._blocked_after(False), [])
         self.assertEqual(self._blocked_after(True, parent_frame=mock.Mock()), [])
 
-    def _handled(self, resource_type: str, parent_frame=None, scripts=True):
+    def _handled(self, resource_type: str, parent_frame=None):
         (page, _), route = self._page(), mock.Mock()
-        fixer._install_request_guard(page, [], scripts)
+        fixer._install_request_guard(page, [])
         handle = page.route.call_args.args[1]
         route.request.url = "https://example.com/x"
         route.request.resource_type = resource_type
@@ -123,12 +123,6 @@ class RequestGuardTests(unittest.TestCase):
         media = self._handled("media")
         media.abort.assert_called_once()
         media.continue_.assert_not_called()
-
-    def test_scripts_are_left_out_only_when_asked(self):
-        self._handled("script").continue_.assert_called_once()
-        route = self._handled("script", scripts=False)
-        route.abort.assert_called_once()
-        route.continue_.assert_not_called()
 
     def test_the_page_itself_and_its_images_are_loaded(self):
         for resource_type in ("document", "image", "stylesheet"):
@@ -281,41 +275,6 @@ class UnansweredIssueTests(unittest.TestCase):
     def test_an_answer_starts_the_count_again(self):
         asked, _ = self._scan([False, False, True, False, False, True, False, False])
         self.assertEqual(asked, [True] * 8)
-
-
-@unittest.skipIf(fixer is None, "axe_playwright_python not installed")
-class TooHeavyPageTests(unittest.TestCase):
-    def _scan(self, *attempts):
-        with mock.patch.object(fixer, "_scan_page", side_effect=list(attempts)) as scan:
-            report = fixer.fix_page("https://example.com")
-        return report, [c.kwargs["scripts"] for c in scan.call_args_list]
-
-    def test_a_too_heavy_page_is_tried_once_more_without_scripts(self):
-        second = {"results": [1], "stopped_for_memory": False}
-        self.assertEqual(
-            self._scan(fixer.PageTooHeavy("heavy"), second), (second, [True, False])
-        )
-
-    def test_a_scan_stopped_before_any_issue_was_done_is_tried_again(self):
-        first = {"results": [], "stopped_for_memory": True}
-        second = {"results": [1], "stopped_for_memory": False}
-        self.assertEqual(self._scan(first, second), (second, [True, False]))
-        self.assertEqual(
-            self._scan(first, fixer.PageTooHeavy("heavy")), (first, [True, False])
-        )
-
-    def test_a_scan_with_some_issues_done_is_not_repeated(self):
-        first = {"results": [1], "stopped_for_memory": True}
-        self.assertEqual(self._scan(first), (first, [True]))
-
-    def test_a_page_that_is_still_too_heavy_is_reported(self):
-        heavy = fixer.PageTooHeavy("heavy")
-        with (
-            mock.patch.object(fixer, "_scan_page", side_effect=heavy) as scan,
-            self.assertRaises(fixer.PageTooHeavy),
-        ):
-            fixer.fix_page("https://example.com")
-        self.assertEqual(scan.call_count, 2)
 
 
 if __name__ == "__main__":
