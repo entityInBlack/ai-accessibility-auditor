@@ -728,6 +728,8 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.85rem;text-align:center
     const cap=$("capNotice"), notes=[];
     if(v.some(x=>(x.fix.detail||"").includes("usage limit")))
       notes.push("The AI usage limit is used up, so some fixes could not be generated. Try again later.");
+    if(d.stopped_for_memory)
+      notes.push("This page needs more memory than the server has, so the scan stopped early.");
     if(d.partial)
       notes.push("This page is very large ("+d.partial.page_elements.toLocaleString("en-US")+" elements), so only its first "+d.partial.checked_elements.toLocaleString("en-US")+" were checked.");
     if(d.total_violations_found>d.violations_processed)

@@ -161,6 +161,23 @@ class LLMFallbackTests(unittest.TestCase):
             llm.llm_chat("p")
         self.assertEqual(post.call_count, 5)
 
+    def test_one_request_stops_switching_after_its_time_is_up(self):
+        os.environ["LLM_MODEL"] = "m0"
+        os.environ["LLM_FALLBACK_MODELS"] = "m1,m2,m3,m4,m5,m6,m7"
+        clock = [1000.0]
+
+        def post(*args, **kwargs):
+            clock[0] += 60  # every model is silent until the request times out
+            raise requests.exceptions.Timeout
+
+        with (
+            mock.patch.object(llm.time, "monotonic", lambda: clock[0]),
+            mock.patch("requests.post", side_effect=post) as sent,
+            self.assertRaises(llm.LLMQuotaExceeded),
+        ):
+            llm.llm_chat("p")
+        self.assertEqual(sent.call_count, 3)
+
     def test_every_model_gets_a_turn_before_any_is_tried_again(self):
         os.environ["LLM_MODEL"] = "m0"
         os.environ["LLM_FALLBACK_MODELS"] = "m1,m2,m3,m4,m5"

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app import usage
 from app.fixer import llm
-from app.fixer.fixer import ScanTimeout, fix_page
+from app.fixer.fixer import PageTooHeavy, ScanTimeout, fix_page
 from app.fixer.llm import LLMUnavailable
 from app.security import SSRFBlocked, assert_public_host
 
@@ -197,7 +197,7 @@ def _run_scan(req: ScanRequest, control: ScanControl):
                     if r.get("model")
                 ],
             )
-    except SSRFBlocked as e:
+    except (SSRFBlocked, PageTooHeavy) as e:
         return JSONResponse(status_code=422, content={"error": str(e)})
     except LLMUnavailable as e:
         logger.error("LLM unavailable while scanning %s: %s", req.url, e)
@@ -223,6 +223,8 @@ def _run_scan(req: ScanRequest, control: ScanControl):
                 "checked_elements": report["checked_elements"],
             }
         }
+    if report.get("stopped_for_memory"):
+        partial["stopped_for_memory"] = True
     return {
         **partial,
         "url": req.url,

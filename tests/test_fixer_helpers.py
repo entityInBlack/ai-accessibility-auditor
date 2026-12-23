@@ -217,5 +217,65 @@ class RescanTests(unittest.TestCase):
         self.assertIn("color-contrast", out["detail"])
 
 
+@unittest.skipIf(fixer is None, "axe_playwright_python not installed")
+class UnansweredIssueTests(unittest.TestCase):
+    def _scan(self, answers):
+        """Scan eight issues; `answers` says what the AI does for each one asked."""
+        asked = []
+        waiting = list(answers)
+
+        def node(page, violation, node, ask_ai=True):
+            result = fixer._new_result(violation, node, "llm")
+            asked.append(ask_ai)
+            if not ask_ai:
+                result.update(
+                    status="fix_generation_failed", detail=fixer.AI_SKIPPED_MESSAGE
+                )
+                return result
+            answered = waiting.pop(0)
+            if answered:
+                result.update(status="verified", model=("host", "m"))
+            else:
+                result.update(status="fix_generation_failed", detail="used up")
+            return result
+
+        issues = [{"id": "label", "nodes": [{"target": [f"#a{i}"], "html": ""}
+                                           for i in range(8)]}]
+        with (
+            mock.patch.object(fixer, "sync_playwright"),
+            mock.patch.object(fixer, "Axe") as axe,
+            mock.patch.object(fixer, "MAX_PAGE_ELEMENTS", 0),
+            mock.patch.object(fixer, "fix_and_verify_node", side_effect=node),
+        ):
+            axe.return_value.run.return_value.response = {"violations": issues}
+            report = fixer.fix_page("test_pages/mixed.html")
+        return asked, report
+
+    def test_a_blank_image_is_still_fixed_without_the_ai(self):
+        violation = {"id": "image-alt", "tags": [], "help": "h"}
+        node = {"target": ["#a"], "html": "<img>"}
+        with (
+            mock.patch.object(fixer, "rescan_and_check", side_effect=[["image-alt"], []]),
+            mock.patch.object(fixer, "surrounding_context", return_value=None),
+            mock.patch.object(fixer, "element_screenshot", return_value=b"png"),
+            mock.patch.object(fixer, "is_blank_image", return_value=True),
+            mock.patch.object(fixer, "generate_attribute_fix") as ai,
+        ):
+            result = fixer.fix_and_verify_node(
+                mock.Mock(), violation, node, ask_ai=False
+            )
+        self.assertEqual(result["status"], "verified")
+        ai.assert_not_called()
+
+    def test_ai_is_not_asked_after_three_issues_with_no_answer(self):
+        asked, report = self._scan([False, False, False])
+        self.assertEqual(asked, [True] * 3 + [False] * 5)
+        self.assertEqual(report["violations_processed"], 8)
+
+    def test_an_answer_starts_the_count_again(self):
+        asked, _ = self._scan([False, False, True, False, False, True, False, False])
+        self.assertEqual(asked, [True] * 8)
+
+
 if __name__ == "__main__":
     unittest.main()

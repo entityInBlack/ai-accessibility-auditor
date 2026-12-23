@@ -102,6 +102,8 @@ _RETRY_STATUSES = {429, 500, 502, 503, 504}
 _MAX_BACKOFF_S = 10
 # A limit that clears sooner than this is worth waiting for.
 _WORTH_WAITING_S = 60
+# One request stops switching models after this long, however many are left.
+_MAX_REQUEST_S = 180
 QUOTA_MESSAGE = (
     "The AI provider's usage limit is used up on every configured model. "
     "Try again later."
@@ -374,6 +376,7 @@ def llm_chat(
     set_aside = 0
     failed: set[_Route] = set()
     request_id = uuid.uuid4().hex[:8]
+    give_up_at = time.monotonic() + _MAX_REQUEST_S
     while True:
         route = _pick_route(routes, failed)
         payload["model"] = route.model
@@ -431,7 +434,8 @@ def llm_chat(
         _cool_down(route, response)
         failed.add(route)
         set_aside += 1
-        if set_aside >= len(routes) + LLM_MAX_ATTEMPTS - 1:
+        tried_enough = set_aside >= len(routes) + LLM_MAX_ATTEMPTS - 1
+        if tried_enough or time.monotonic() >= give_up_at:
             raise LLMQuotaExceeded(QUOTA_MESSAGE)
 
     try:

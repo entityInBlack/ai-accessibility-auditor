@@ -16,6 +16,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from app.fixer.generator import generate_attribute_fix, generate_fix
 from app.fixer.llm import SUPPORTS_IMAGES, LLMUnavailable
+from app.fixer.memory import MemoryGuard
 from app.fixer.rules import get_rule
 from app.fixer.wcag import extract_wcag_criterion
 from app.security import SSRFBlocked, assert_public_host
@@ -42,10 +43,27 @@ MAX_VIOLATIONS_PROCESSED = 20
 MAX_PAGE_ELEMENTS = int(os.environ.get("MAX_PAGE_ELEMENTS", "5000"))
 # How long to wait, after the page has loaded, for its network to go quiet.
 SETTLE_TIMEOUT_MS = 30_000
+# After this many issues in a row that no AI model would answer, the scan stops
+# asking, so that used-up limits do not hold the server for a long time.
+MAX_UNANSWERED_ISSUES = 3
+AI_SKIPPED_MESSAGE = (
+    f"Not sent to the AI: no model answered {MAX_UNANSWERED_ISSUES} issues in a "
+    "row, so the usage limit is taken to be used up. Try again later."
+)
 
 
 class ScanTimeout(Exception):
     pass
+
+
+class PageTooHeavy(Exception):
+    pass
+
+
+TOO_HEAVY_MESSAGE = (
+    "This page is too heavy to check on this server: it needs more memory than "
+    "the server has."
+)
 
 
 # Sentinel rule id used when the verification rescan could not be completed.
@@ -255,7 +273,14 @@ def _decide(page: Page, selector: str, rule_id: str, rules_before: set, result: 
     return result
 
 
-def fix_and_verify_node(page: Page, violation: dict, node: dict) -> dict:
+def _not_asked(result: dict) -> dict:
+    result.update(status="fix_generation_failed", detail=AI_SKIPPED_MESSAGE)
+    return result
+
+
+def fix_and_verify_node(
+    page: Page, violation: dict, node: dict, ask_ai: bool = True
+) -> dict:
     rule_id = violation["id"]
     rule = get_rule(rule_id)
     strategy = rule["strategy"]
@@ -332,6 +357,8 @@ def fix_and_verify_node(page: Page, violation: dict, node: dict) -> dict:
                 if SUPPORTS_IMAGES:
                     image_b64 = base64.b64encode(png).decode("ascii")
 
+        if not ask_ai:
+            return _not_asked(result)
         fix = generate_attribute_fix(context, attribute, image_b64=image_b64)
         if fix.fix_generation_failed:
             result.update(status="fix_generation_failed", detail=fix.failure_reason)
@@ -347,6 +374,8 @@ def fix_and_verify_node(page: Page, violation: dict, node: dict) -> dict:
         page.locator(selector).evaluate(_ATTR_JS, [attribute, fix.attribute_value])
         return _decide(page, selector, rule_id, rules_before, result)
 
+    if not ask_ai:
+        return _not_asked(result)
     fix = generate_fix(context)
     if fix.fix_generation_failed:
         result.update(status="fix_generation_failed", detail=fix.failure_reason)
@@ -491,7 +520,7 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
     started = time.monotonic()
     paused = 0.0
 
-    with sync_playwright() as p:
+    with sync_playwright() as p, MemoryGuard() as guard:
         browser = p.chromium.launch(headless=True, args=CHROMIUM_ARGS)
         try:
             page = browser.new_page(service_workers="block")
@@ -500,6 +529,8 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
             try:
                 page.goto(url, wait_until="load", timeout=PAGE_LOAD_TIMEOUT_MS)
             except Exception as e:
+                if guard.tripped:
+                    raise PageTooHeavy(TOO_HEAVY_MESSAGE) from e
                 if blocked:
                     raise SSRFBlocked(
                         "The page redirected to, or required, a non-public "
@@ -531,17 +562,26 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
             all_pairs.sort(key=_sort_key)
 
             total_found = len(all_pairs)
+            unanswered = 0  # issues in a row that no AI model would answer
             for violation, node in all_pairs[:MAX_VIOLATIONS_PROCESSED]:
                 if wait_turn is not None:  # holds here while the scan is paused
                     asked = time.monotonic()
                     if not wait_turn():
                         break
                     paused += time.monotonic() - asked
+                if guard.tripped:
+                    break
                 if time.monotonic() - started - paused > SCAN_TIME_BUDGET_S:
                     logger.warning("Scan time budget reached for %s", url)
                     break
                 try:
-                    results.append(fix_and_verify_node(page, violation, node))
+                    asking = unanswered < MAX_UNANSWERED_ISSUES
+                    result = fix_and_verify_node(page, violation, node, ask_ai=asking)
+                    if asking and result["status"] == "fix_generation_failed":
+                        # a reason is given only when no model would answer
+                        unanswered = unanswered + 1 if result["detail"] else 0
+                    elif asking and result["model"]:
+                        unanswered = 0
                 except LLMUnavailable:
                     raise
                 except Exception:
@@ -551,7 +591,14 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
                         revert_fix(page)
                     except PlaywrightError:
                         logger.warning("Could not revert the last fix", exc_info=True)
-                    results.append(_error_result(violation, node))
+                    result = _error_result(violation, node)
+                if guard.tripped:  # the page is gone: this issue was not finished
+                    break
+                results.append(result)
+        except PlaywrightError as e:
+            if guard.tripped:
+                raise PageTooHeavy(TOO_HEAVY_MESSAGE) from e
+            raise
         finally:
             browser.close()
 
@@ -562,4 +609,5 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
         # set only when the page was too big to check in full
         "page_elements": page_elements,
         "checked_elements": MAX_PAGE_ELEMENTS if page_elements else None,
+        "stopped_for_memory": guard.tripped,
     }
