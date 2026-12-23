@@ -108,7 +108,7 @@ class UsageTests(unittest.TestCase):
             ],
         }
 
-        def scan(url):
+        def scan(url, wait_turn):
             self._chat_after_a_refusal()
             return report
 

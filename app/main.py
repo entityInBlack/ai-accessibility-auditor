@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import threading
@@ -6,6 +7,7 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -33,6 +35,8 @@ MAX_CONCURRENT_SCANS = int(os.environ.get("MAX_CONCURRENT_SCANS", "1"))
 _scan_slots = threading.BoundedSemaphore(MAX_CONCURRENT_SCANS)
 # A paused scan keeps its browser and its slot, so it is not held for ever.
 MAX_PAUSE_S = 600
+# how often a running scan checks that its visitor is still connected
+DISCONNECT_CHECK_S = 2.0
 
 
 class ScanControl:
@@ -42,6 +46,10 @@ class ScanControl:
         self.go = threading.Event()
         self.go.set()
         self.stopped = False
+
+    def stop(self) -> None:
+        self.stopped = True
+        self.go.set()
 
     def wait_turn(self) -> bool:
         """Block while paused. False means: process nothing more."""
@@ -142,14 +150,26 @@ def control_scan(scan_id: str, action: Literal["pause", "resume", "stop"]):
         return JSONResponse(status_code=404, content={"error": "That scan is not running."})
     if action == "pause":
         control.go.clear()
+    elif action == "stop":
+        control.stop()
     else:
-        control.stopped = control.stopped or action == "stop"
         control.go.set()
     return {"status": action}
 
 
 @app.post("/scan")
-def scan(req: ScanRequest):
+async def scan(req: ScanRequest, request: Request):
+    control = ScanControl()
+    work = asyncio.ensure_future(run_in_threadpool(_run_scan, req, control))
+    # a visitor who has left must not keep the server busy
+    while not work.done():
+        await asyncio.wait({work}, timeout=DISCONNECT_CHECK_S)
+        if not work.done() and await request.is_disconnected():
+            control.stop()
+    return work.result()
+
+
+def _run_scan(req: ScanRequest, control: ScanControl):
     try:
         assert_public_host(req.url)
     except SSRFBlocked as e:
@@ -161,12 +181,11 @@ def scan(req: ScanRequest):
             content={"error": "The server is busy with other scans. Try again shortly."},
             headers={"Retry-After": "30"},
         )
-    control = ScanControl() if req.scan_id else None
-    if control:
+    if req.scan_id:
         _controls[req.scan_id] = control
     try:
         with usage.scan_run(req.url) as run:
-            report = fix_page(req.url, **({"wait_turn": control.wait_turn} if control else {}))
+            report = fix_page(req.url, wait_turn=control.wait_turn)
             run.update(
                 outcome="done",
                 found=report["total_violations_found"],
@@ -192,7 +211,7 @@ def scan(req: ScanRequest):
         logger.exception("Unexpected failure scanning %s", req.url)
         return JSONResponse(status_code=502, content={"error": "The scan failed."})
     finally:
-        if control:
+        if req.scan_id:
             _controls.pop(req.scan_id, None)
         _scan_slots.release()
 

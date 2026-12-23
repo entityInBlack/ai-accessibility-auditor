@@ -1,3 +1,4 @@
+import time
 import unittest
 from unittest import mock
 
@@ -78,6 +79,24 @@ class ScanEndpointTests(unittest.TestCase):
         self.assertEqual(body["partial"], {"page_elements": 22000, "checked_elements": 6000})
         with mock.patch.object(main, "fix_page", return_value=REPORT):
             self.assertNotIn("partial", self.post().json())
+
+    def test_a_visitor_who_left_stops_the_scan(self):
+        seen = []
+
+        def slow(url, wait_turn):
+            for _ in range(100):
+                if not wait_turn():
+                    seen.append("stopped")
+                    break
+                time.sleep(0.05)
+            return REPORT
+
+        gone = mock.AsyncMock(return_value=True)
+        with mock.patch.object(main, "fix_page", side_effect=slow), mock.patch.object(
+            main, "DISCONNECT_CHECK_S", 0.05
+        ), mock.patch("starlette.requests.Request.is_disconnected", new=gone):
+            self.post()
+        self.assertEqual(seen, ["stopped"])
 
     def test_no_cors_headers(self):
         r = self.client.get("/health", headers={"Origin": "https://evil.example"})
