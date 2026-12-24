@@ -33,7 +33,7 @@ _EXTRA_PROVIDERS = (
         "GEMINI_API_KEY",
         "GEMINI_MODELS",
         "https://generativelanguage.googleapis.com/v1beta/openai",
-        "gemini-3.8-flash,gemini-3.6-flash,gemini-4-hydrogen",
+        "gemini-3-flash-preview,gemini-3.8-flash,gemini-3.6-flash,gemini-4-hydrogen",
     ),
     (
         "OPENROUTER_API_KEY",
