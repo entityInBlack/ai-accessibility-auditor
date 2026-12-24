@@ -13,7 +13,7 @@
    "simple": 5,
    "medium": 5,
    "complex": 5,
-   "seconds": 1.2
+   "seconds": 0.89
   },
   {
    "provider": "Gemini",
@@ -50,7 +50,7 @@
    "simple": 5,
    "medium": 5,
    "complex": 1,
-   "seconds": 0.5
+   "seconds": 0.55
   },
   {
    "provider": "Gemini",
@@ -190,9 +190,9 @@
    "provider": "Kilo",
    "model": "stealth/glyph-cluster",
    "simple": 5,
-   "medium": 3,
-   "complex": null,
-   "seconds": 25.5,
+   "medium": 5,
+   "complex": 4,
+   "seconds": 25.46,
    "limit": "200 calls an hour"
   },
   {
@@ -201,7 +201,7 @@
    "simple": 5,
    "medium": 3,
    "complex": null,
-   "seconds": 52.5,
+   "seconds": 17.03,
    "limit": "200 calls an hour"
   },
   {
@@ -247,10 +247,10 @@
   {
    "provider": "Kilo",
    "model": "liquid/lfm-3-1.7b:free",
-   "simple": 2,
+   "simple": 5,
    "medium": null,
    "complex": null,
-   "seconds": 15.1,
+   "seconds": 24.96,
    "limit": "200 calls an hour"
   },
   {

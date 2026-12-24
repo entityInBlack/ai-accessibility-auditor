@@ -1533,6 +1533,19 @@ def probe_limits(jobs):
         json.dump(records, f, ensure_ascii=False, indent=1)
 
 
+def measured_now(results, earlier):
+    """The levels this run asked something for.
+
+    --resume keeps older answers in the output file. Publishing those too put old
+    scores over newer ones from another result file.
+    """
+    for key, result in results.items():
+        tiers = {level: tier for level, tier in result.get("tiers", {}).items()
+                 if tier.get("runs") != earlier.get(key, {}).get(level, {}).get("runs")}
+        if tiers:
+            yield {**result, "tiers": tiers}
+
+
 def publish_scores(results):
     """Put finished level scores where the "All AI model performance" page reads them."""
     path = os.path.join(os.path.dirname(__file__), "..", "app", "static", "model_tests.json")
@@ -1609,6 +1622,7 @@ def main():
                 done = {(r["provider"], r["model"]): r for r in json.load(f)["results"]}
         except FileNotFoundError:
             print(f"nothing to resume: {OUTPUT} does not exist yet", flush=True)
+    earlier = {key: result.get("tiers", {}) for key, result in done.items()}
     lock = threading.Lock()
 
     def save(result):
@@ -1641,7 +1655,7 @@ def main():
     with ThreadPoolExecutor(max_workers=len(queues) or 1) as pool:
         list(pool.map(run_queue, queues.values()))
     save_json(OUTPUT, {"results": list(done.values()), "not_tested": skipped})
-    publish_scores(done.values())
+    publish_scores(measured_now(done, earlier))
 
 
 if __name__ == "__main__":

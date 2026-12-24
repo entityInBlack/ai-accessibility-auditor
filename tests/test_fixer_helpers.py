@@ -160,6 +160,45 @@ class ReloadDuringAuditTests(unittest.TestCase):
 
 
 @unittest.skipIf(fixer is None, "axe_playwright_python not installed")
+class FreezeTests(unittest.TestCase):
+    SENT = "<html><body><main><h1>a</h1><p>b</p></main><script>x()</script></body></html>"
+
+    def _shown(self, live: str) -> str:
+        page = mock.MagicMock()
+        page.url = "https://example.com/#top"
+        page.evaluate.return_value = live
+        with mock.patch.object(fixer, "_collect_garbage"):
+            self.assertTrue(fixer._freeze(page, self.SENT))
+        matches, fulfil = page.route.call_args.args
+        self.assertTrue(matches("https://example.com/"))
+        route = mock.MagicMock()
+        fulfil(route)
+        return route.fulfill.call_args.kwargs["body"]
+
+    def test_a_page_its_scripts_emptied_is_shown_as_it_was_sent(self):
+        shown = self._shown("<html><body></body></html>")
+        self.assertIn("<h1>a</h1>", shown)
+        self.assertNotIn("<script", shown)
+
+    def test_a_page_that_still_has_its_content_is_copied(self):
+        live = "<html><body><main><h1>live</h1><p>b</p></main></body></html>"
+        self.assertEqual(self._shown(live), live)
+
+
+class FreezeRetryTests(unittest.TestCase):
+    def test_a_reload_while_trimming_is_tried_again(self):
+        guard = mock.MagicMock()
+        guard.tight.return_value = True
+        reloaded = fixer.PlaywrightError("Execution context was destroyed")
+        with (
+            mock.patch.object(fixer, "_trim", side_effect=[reloaded, None]),
+            mock.patch.object(fixer, "_freeze", return_value=True) as freeze,
+        ):
+            frozen = fixer._freeze_if_tight(mock.MagicMock(), guard, "sent")
+        self.assertEqual(frozen, (True, None))
+        freeze.assert_called_once()
+
+
 class RescanTests(unittest.TestCase):
     """The verification rescan must not depend on how axe spells the target.
 

@@ -127,7 +127,47 @@ def fix_html_lang(violation: dict, node: dict) -> DeterministicFix:
     )
 
 
+# The name a voice-control user says is the text they can see, so the name has
+# to contain it. The text is read from the page: axe only reports the opening tag.
+_NAME_JS = r"""
+(el) => {
+  // text the browser has not drawn yet (content-visibility: auto) reads as empty
+  for (let node = el; node; node = node.parentElement) {
+    if (getComputedStyle(node).contentVisibility === 'auto') {
+      node.style.contentVisibility = 'visible';
+    }
+  }
+  const seen = (el.innerText || '').replace(/\s+/g, ' ').trim();
+  const prev = el.getAttribute('aria-label');
+  if (!seen || prev === null) {
+    return { ok: false, reason: 'no visible text or aria-label to work from' };
+  }
+  const name = `${seen}, ${prev.trim()}`;
+  el.setAttribute('aria-label', name);
+  window.__ap_undo = () => el.setAttribute('aria-label', prev);
+  return { ok: true, fix_code: `aria-label="${name.replace(/"/g, '&quot;')}"` };
+}
+"""
+
+
+def fix_label_mismatch(violation: dict, node: dict) -> DeterministicFix:
+    return DeterministicFix(
+        js=_NAME_JS,
+        arg=None,
+        fix_code="aria-label starts with the visible text",
+        explanation=(
+            "Put the visible text at the start of aria-label, so saying what is "
+            "on screen activates the control. Check that the wording reads well."
+        ),
+        needs_review=True,
+    )
+
+
 RULES = {
+    "label-content-name-mismatch": {
+        "strategy": "deterministic",
+        "fix": fix_label_mismatch,
+    },
     "html-has-lang": {"strategy": "deterministic", "fix": fix_html_lang},
     "color-contrast": {"strategy": "deterministic", "fix": fix_color_contrast},
     "label": {

@@ -1,12 +1,14 @@
 import base64
 import contextlib
 import io
+import itertools
 import logging
 import os
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urldefrag, urlparse
 
 from axe_playwright_python.sync_playwright import Axe
 from PIL import Image
@@ -100,6 +102,8 @@ _REPLACE_JS = """
     return { ok: false, reason: 'fix must be exactly one HTML element' };
   }
   const fresh = tpl.content.firstElementChild;
+  const mark = el.getAttribute('data-accesspilot');
+  if (mark !== null) fresh.setAttribute('data-accesspilot', mark);
   el.replaceWith(fresh);
   window.__ap_undo = () => fresh.replaceWith(el);
   return { ok: true };
@@ -128,6 +132,8 @@ _REVERT_JS = """
 """
 
 _DOCUMENT_LEVEL = {"html", "body"}
+_MARK_JS = "(el, mark) => el.setAttribute('data-accesspilot', mark)"
+_marks = itertools.count(1)
 
 # Removes everything after the first `limit` elements. Returns the page's full
 # element count when something was removed.
@@ -286,6 +292,17 @@ def _not_asked(result: dict) -> dict:
     return result
 
 
+def _mark(page: Page, selector: str) -> str:
+    """Tag the element and return a selector that survives the fix.
+
+    Axe may find it by the very attribute a fix changes, such as
+    button[aria-label="..."].
+    """
+    mark = str(next(_marks))
+    page.locator(selector).evaluate(_MARK_JS, mark)
+    return f'[data-accesspilot="{mark}"]'
+
+
 def fix_and_verify_node(
     page: Page, violation: dict, node: dict, ask_ai: bool = True
 ) -> dict:
@@ -308,7 +325,8 @@ def fix_and_verify_node(
         result["detail"] = f"{violation['help']} ({violation.get('helpUrl', '')})"
         return result
 
-    selector = node["target"][0]
+    target = node["target"][0]
+    selector = _mark(page, target)
     rules_before = set(rescan_and_check(page, selector))
 
     if strategy == "deterministic":
@@ -330,9 +348,11 @@ def fix_and_verify_node(
         if not outcome.get("ok"):
             result.update(status="not_applicable", detail=outcome.get("reason", ""))
             return result
+        if outcome.get("fix_code"):  # a fix worked out from the page itself
+            result["fix_code"] = outcome["fix_code"]
         return _decide(page, selector, rule_id, rules_before, result)
 
-    if selector in _DOCUMENT_LEVEL:
+    if target in _DOCUMENT_LEVEL:
         result["strategy"] = "manual"
         result["status"] = "manual_review"
         result["detail"] = (
@@ -538,6 +558,98 @@ def _collect_garbage(page: Page) -> None:
     session.detach()
 
 
+# The page as it stands, without what would change it again. Rules that scripts
+# added to a style sheet are not in its text, so they are written out.
+_STATIC_COPY_JS = """
+() => {
+  const copy = document.documentElement.cloneNode(true);
+  const written = copy.querySelectorAll('style');
+  document.querySelectorAll('style').forEach((style, i) => {
+    if (style.textContent.trim() || !style.sheet || !written[i]) return;
+    written[i].textContent =
+      [...style.sheet.cssRules].map((rule) => rule.cssText).join('\\n');
+  });
+  copy.querySelectorAll('script, meta[http-equiv="refresh" i]')
+    .forEach((node) => node.remove());
+  return '<!DOCTYPE html>' + copy.outerHTML;
+}
+"""
+
+
+# what in an HTML text would change the page again once it is shown
+_CHANGES_PAGE_RE = re.compile(
+    r"<script\b[^>]*>.*?</script\s*>|<meta\b[^>]*http-equiv\s*=\s*[\"']?refresh[^>]*>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _tag_count(html: str) -> int:
+    return len(re.findall(r"<[a-zA-Z]", html))
+
+
+def _freeze(page: Page, sent: str = "") -> bool:
+    """Put a copy of the page without its scripts in its place, at the same address.
+
+    `sent` is what the server answered with. It is shown instead of the copy
+    when the scripts have emptied the page, as yahoo.com does at times when
+    some of them are left out. False when the page could not be copied; it is
+    then audited as it is.
+    """
+    try:
+        address = urldefrag(page.url).url
+        html = page.evaluate(_STATIC_COPY_JS)
+    except PlaywrightError:
+        logger.warning("Could not copy a heavy page", exc_info=True)
+        return False
+    sent = _CHANGES_PAGE_RE.sub("", sent)
+    if _tag_count(html) * 2 < _tag_count(sent):
+        logger.warning("Scripts emptied the page; auditing it as the server sent it")
+        html = sent
+    page.route(
+        lambda url: url == address,
+        lambda route: route.fulfill(body=html, content_type="text/html; charset=utf-8"),
+        times=1,
+    )
+    # From here the original is gone, so a failure must end the scan: auditing
+    # the blank page would report problems the site does not have.
+    page.goto("about:blank")
+    _collect_garbage(page)
+    page.goto(address, wait_until="load", timeout=PAGE_LOAD_TIMEOUT_MS)
+    return True
+
+
+def _trim(page: Page) -> int | None:
+    """Cut an oversized page down. Returns its element count if it was cut."""
+    if not MAX_PAGE_ELEMENTS:
+        return None
+    page_elements = page.evaluate(_TRIM_JS, MAX_PAGE_ELEMENTS)
+    if page_elements:  # free the removed elements before going on
+        _collect_garbage(page)
+    return page_elements
+
+
+def _freeze_if_tight(
+    page: Page, guard: MemoryGuard, sent: str
+) -> tuple[bool, int | None]:
+    """Copy a page that is short of memory, trimmed first so the copy is small."""
+    if not guard.tight():
+        return False, None
+    trimmed = None
+    # a heavy page can reload itself at any point of this, so try again then
+    for _ in range(AUDIT_ATTEMPTS):
+        try:
+            with contextlib.suppress(PlaywrightTimeoutError):
+                page.wait_for_load_state("load", timeout=SETTLE_TIMEOUT_MS)
+            trimmed = _trim(page)
+        except PlaywrightError:
+            logger.warning("Could not trim a heavy page", exc_info=True)
+            continue
+        # a trimmed page is meant to be smaller than what was sent
+        if _freeze(page, "" if trimmed else sent):
+            return True, trimmed
+    return False, trimmed
+
+
 def _audit(page: Page) -> tuple[list[dict], int | None]:
     """Trim an oversized page and run axe on it.
 
@@ -547,11 +659,7 @@ def _audit(page: Page) -> tuple[list[dict], int | None]:
     """
     for attempt in range(1, AUDIT_ATTEMPTS + 1):
         try:
-            page_elements = None
-            if MAX_PAGE_ELEMENTS:
-                page_elements = page.evaluate(_TRIM_JS, MAX_PAGE_ELEMENTS)
-            if page_elements:  # free the removed elements before the audit
-                _collect_garbage(page)
+            page_elements = _trim(page)
             return Axe().run(page).response["violations"], page_elements
         except PlaywrightError as e:
             if "context was destroyed" not in str(e) or attempt == AUDIT_ATTEMPTS:
@@ -566,6 +674,7 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
     results = []
     blocked: list[str] = []
     left_out: list[str] = []  # not downloaded, to save memory
+    frozen = False
     started = time.monotonic()
     paused = 0.0
 
@@ -576,7 +685,9 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
             if url.startswith(("http://", "https://")):
                 _install_request_guard(page, blocked, guard.tight, left_out)
             try:
-                page.goto(url, wait_until="load", timeout=PAGE_LOAD_TIMEOUT_MS)
+                response = page.goto(
+                    url, wait_until="load", timeout=PAGE_LOAD_TIMEOUT_MS
+                )
             except Exception as e:
                 if guard.tripped:
                     raise PageTooHeavy(TOO_HEAVY_MESSAGE) from e
@@ -591,12 +702,22 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
                     f"within {PAGE_LOAD_TIMEOUT_S}s."
                 ) from e
 
-            # Pages with adverts or live feeds never go quiet; audit them anyway.
-            with contextlib.suppress(PlaywrightTimeoutError):
-                page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
+            # A heavy page is copied before its scripts can use up the memory or
+            # tear it down; only one that is still light is given time to settle.
+            sent = ""
+            if response:  # gone already if the page has moved on
+                with contextlib.suppress(PlaywrightError):
+                    sent = response.text()
+            frozen, trimmed = _freeze_if_tight(page, guard, sent)
+            if not frozen:
+                # Pages with adverts or live feeds never go quiet; audit them anyway.
+                with contextlib.suppress(PlaywrightTimeoutError):
+                    page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
+                frozen, trimmed = _freeze_if_tight(page, guard, sent)
 
             page.set_default_timeout(NODE_TIMEOUT_MS)
             violations, page_elements = _audit(page)
+            page_elements = trimmed or page_elements
 
             all_pairs = [
                 (violation, node)
@@ -656,5 +777,5 @@ def fix_page(fixture_path: str, wait_turn: Callable[[], bool] | None = None) -> 
         "page_elements": page_elements,
         "checked_elements": MAX_PAGE_ELEMENTS if page_elements else None,
         "stopped_for_memory": guard.tripped,
-        "limited_load": bool(left_out),
+        "limited_load": frozen or bool(left_out),
     }
