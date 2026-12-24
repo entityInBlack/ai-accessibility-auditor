@@ -41,6 +41,9 @@ PROVIDERS = {
     "router.requesty.ai": "Requesty",
     "oai.endpoints.kepler.ai.cloud.ovh.net": "OVHcloud",
     "api.kilo.ai": "Kilo",
+    "api.clod.io": "CLōD",
+    "api.routeway.ai": "Routeway",
+    "api.sea-lion.ai": "SEA-LION",
 }
 
 # Requests a day that a service does not report in its answers. Gemini's numbers

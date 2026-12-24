@@ -33,7 +33,10 @@ _EXTRA_PROVIDERS = (
         "GEMINI_API_KEY",
         "GEMINI_MODELS",
         "https://generativelanguage.googleapis.com/v1beta/openai",
-        "gemini-3-flash-preview,gemini-3.8-flash,gemini-3.6-flash,gemini-4-hydrogen",
+        (
+            "gemini-3-flash-preview,gemini-3.8-flash,gemini-3.6-flash,"
+            "gemini-4-hydrogen,gemini-3.5-flash-lite,gemini-3.1-flash-lite"
+        ),
     ),
     (
         "OPENROUTER_API_KEY",
@@ -60,7 +63,7 @@ _EXTRA_PROVIDERS = (
         "ZAI_API_KEY",
         "ZAI_MODELS",
         "https://api.z.ai/api/paas/v4",
-        "glm-4.7-flash,glm-4.5-flash",
+        "glm-4.7-flash,glm-4.5-flash,glm-4.6v-flash",
     ),
     (  # NVIDIA allows prototyping and testing only, not production
         "NVIDIA_API_KEY",
@@ -73,6 +76,35 @@ _EXTRA_PROVIDERS = (
         "REQUESTY_MODELS",
         "https://router.requesty.ai/v1",
         "google/gemma-4-31b-it,nvidia/nemotron-3-super-120b-a12b",
+    ),
+    (
+        "CLOD_API_KEY",
+        "CLOD_MODELS",
+        "https://api.clod.io/v1",
+        "clod/gemma-4-31b-it,clod/qwen3p5-9b",
+    ),
+    (
+        "ROUTEWAY_API_KEY",
+        "ROUTEWAY_MODELS",
+        "https://api.routeway.ai/v1",
+        ",".join(
+            f"gemma-4-26b-a4b-it-{name}:free"
+            for name in (
+                "darksoul", "meromero", "musica", "moonlight", "luminous", "chimerax"
+            )
+        ),
+    ),
+    (  # the trial key is not for production or commercial use
+        "SEALION_API_KEY",
+        "SEALION_MODELS",
+        "https://api.sea-lion.ai/v1",
+        (
+            "aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus-NVFP4,"
+            "aisingapore/Qwen-SEA-LION-v5-27B,"
+            "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B,"
+            "aisingapore/Qwen-SEA-LION-v4.5-27B-IT,"
+            "aisingapore/Gemma-SEA-LION-v4-27B-IT"
+        ),
     ),
 )
 # Services that answer without any key. Page content is sent to them, so each is
@@ -90,9 +122,22 @@ _KEYLESS_PROVIDERS = (
         (
             "upstage/solar-mini-4-5-free,"
             "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,"
-            "kilo-auto/free,nvidia/nemotron-3.5-super-vl:free"
+            "kilo-auto/free,nvidia/nemotron-3.5-super-vl:free,"
+            "stealth/glyph-cluster,recursive/flint-v1.1:free,"
+            "liquid/lfm-3-1.7b:free,nvidia/nemotron-3.5-lightning:free"
         ),
     ),
+)
+# Failed the easiest test level (tools/benchmark_tiers.py): asked only when
+# nothing else can answer.
+_LAST_RESORT = frozenset(
+    {
+        "glm-4.6v-flash",
+        "gemma-4-26b-a4b-it-chimerax:free",
+        "aisingapore/Qwen-SEA-LION-v4.5-27B-IT",
+        "aisingapore/Gemma-SEA-LION-v4-27B-IT",
+        "nvidia/nemotron-3.5-lightning:free",
+    }
 )
 # How long a backup provider is left alone after an error that will not fix itself.
 _BROKEN_S = 3600
@@ -208,7 +253,19 @@ def _routes() -> list[_Route]:
     for name, base_url, models in _KEYLESS_PROVIDERS:
         if name in enabled:
             routes += [_Route(base_url, "", m, False) for m in _names(models)]
-    return routes
+    return sorted(routes, key=lambda r: r.model in _LAST_RESORT and not r.primary)
+
+
+def _body(payload: dict, route: _Route) -> dict:
+    """The request for this model, fitted to what its service accepts."""
+    body = {**payload, "model": route.model}
+    if "api.clod.io" in route.base_url:  # the free plan refuses longer answers
+        body["max_tokens"] = 2000
+    if "Qwen-SEA-LION" in route.model:  # its thinking can leave the answer empty
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+    if route.model == "stealth/glyph-cluster":  # refuses JSON mode with HTTP 400
+        body.pop("response_format", None)
+    return body
 
 
 def _cool_down(route: _Route, response: requests.Response | None) -> None:
@@ -379,7 +436,6 @@ def llm_chat(
     give_up_at = time.monotonic() + _MAX_REQUEST_S
     while True:
         route = _pick_route(routes, failed)
-        payload["model"] = route.model
         started = time.monotonic()
         _in_flight[request_id] = (route, time.time())
         try:
@@ -390,7 +446,7 @@ def llm_chat(
                     if route.api_key
                     else {}
                 ),
-                json=payload,
+                json=_body(payload, route),
                 timeout=_timeout(),
             )
         except requests.exceptions.RequestException as e:

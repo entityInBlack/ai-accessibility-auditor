@@ -90,7 +90,7 @@
   },
   {
    "provider": "SEA-LION",
-   "model": "Qwen-SEA-LION-v5-397B-A17B-Plus-NVFP4",
+   "model": "aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus-NVFP4",
    "simple": 4,
    "medium": 5,
    "complex": 1,
@@ -98,7 +98,7 @@
   },
   {
    "provider": "SEA-LION",
-   "model": "Qwen-SEA-LION-v5-27B",
+   "model": "aisingapore/Qwen-SEA-LION-v5-27B",
    "simple": 5,
    "medium": 5,
    "complex": 1,
@@ -171,7 +171,7 @@
   },
   {
    "provider": "SEA-LION",
-   "model": "Nemotron-SEA-LION-v4.8-120B-A12B",
+   "model": "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
    "simple": 4,
    "medium": 3,
    "complex": null,
@@ -222,7 +222,7 @@
   },
   {
    "provider": "SEA-LION",
-   "model": "Qwen-SEA-LION-v4.5-27B-IT",
+   "model": "aisingapore/Qwen-SEA-LION-v4.5-27B-IT",
    "simple": 3,
    "medium": null,
    "complex": null,
@@ -230,7 +230,7 @@
   },
   {
    "provider": "SEA-LION",
-   "model": "Gemma-SEA-LION-v4-27B-IT",
+   "model": "aisingapore/Gemma-SEA-LION-v4-27B-IT",
    "simple": 3,
    "medium": null,
    "complex": null,

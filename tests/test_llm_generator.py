@@ -65,6 +65,12 @@ def _isolate_config(case, env=None):
         "NVIDIA_MODELS",
         "REQUESTY_API_KEY",
         "REQUESTY_MODELS",
+        "CLOD_API_KEY",
+        "CLOD_MODELS",
+        "ROUTEWAY_API_KEY",
+        "ROUTEWAY_MODELS",
+        "SEALION_API_KEY",
+        "SEALION_MODELS",
         "KEYLESS_PROVIDERS",
     ):
         if name not in (env or {}):
@@ -338,6 +344,34 @@ class LLMProviderTests(unittest.TestCase):
     def test_code_fenced_json_is_accepted(self):
         with mock.patch.object(llm, "llm_chat", return_value='```json\n{"a": 1}\n```'):
             self.assertEqual(llm.llm_json("p", {}), {"a": 1})
+
+
+class AddedProviderTests(unittest.TestCase):
+    def setUp(self):
+        _isolate_config(
+            self,
+            {
+                "ZAI_API_KEY": "z",
+                "CLOD_API_KEY": "c",
+                "SEALION_API_KEY": "s",
+                "SEALION_MODELS": "aisingapore/Qwen-SEA-LION-v5-27B",
+            },
+        )
+
+    def test_a_model_that_failed_the_easy_test_is_asked_last(self):
+        models = [r.model for r in llm._routes()]
+        self.assertEqual(models[-1], "glm-4.6v-flash")
+        self.assertIn("aisingapore/Qwen-SEA-LION-v5-27B", models)
+        self.assertNotIn("gemma-4-26b-a4b-it-musica:free", models)  # no key for it
+
+    def test_extra_fields_go_only_to_the_service_that_needs_them(self):
+        plain = {"messages": [], "response_format": {"type": "json_object"}}
+        sent = {r.model: llm._body(plain, r) for r in llm._routes()}
+        self.assertEqual(sent["clod/gemma-4-31b-it"]["max_tokens"], 2000)
+        self.assertIn("chat_template_kwargs", sent["aisingapore/Qwen-SEA-LION-v5-27B"])
+        self.assertEqual(sent["glm-4.7-flash"], {**plain, "model": "glm-4.7-flash"})
+        glyph = llm._Route("https://api.kilo.ai", "", "stealth/glyph-cluster", False)
+        self.assertNotIn("response_format", llm._body(plain, glyph))
 
 
 class LLMConfigTests(unittest.TestCase):

@@ -278,7 +278,7 @@ Set these in `.env` (local) or through `env_file` (Docker). Only `LLM_API_KEY` i
 | `LLM_MODEL` | `openai/gpt-oss-20b` | Model id for your provider |
 | `LLM_TIMEOUT` | `60` | Seconds before an LLM call is considered failed |
 | `LLM_FALLBACK_MODELS` | `openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b` on Groq, none elsewhere | Models to switch to, in order, when the current one is rate limited, busy or not answering. Comma-separated; `none` turns switching off |
-| `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, `SAMBANOVA_API_KEY`, `ZAI_API_KEY`, `NVIDIA_API_KEY`, `REQUESTY_API_KEY` | unset | Backup providers, tried in this order once the models above are used up. Each has a matching `*_MODELS` list. See [ALL_FREE_AI_MODEL_INTEGRATION.md](ALL_FREE_AI_MODEL_INTEGRATION.md) |
+| `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, `SAMBANOVA_API_KEY`, `ZAI_API_KEY`, `NVIDIA_API_KEY`, `REQUESTY_API_KEY`, `CLOD_API_KEY`, `ROUTEWAY_API_KEY`, `SEALION_API_KEY` | unset | Backup providers, tried in this order once the models above are used up. Each has a matching `*_MODELS` list. Models that failed the easiest test are asked last. SEA-LION's trial key is not for production use. See [ALL_FREE_AI_MODEL_INTEGRATION.md](ALL_FREE_AI_MODEL_INTEGRATION.md) |
 | `KEYLESS_PROVIDERS` | unset | `ovh`, `kilo` or both: backup services that need no key, tried last. Page content is sent to them |
 | `SANITY_CHECK` | `1` | Set to `0` to skip the second (self-check) LLM call per violation |
 | `DEFAULT_PAGE_LANG` | `en` | Fallback language for `html-has-lang` fixes |
