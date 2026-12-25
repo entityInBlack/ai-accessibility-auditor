@@ -139,6 +139,37 @@ _LAST_RESORT = frozenset(
         "nvidia/nemotron-3.5-lightning:free",
     }
 )
+# While every model is being measured: the model asked the least goes first, so
+# all of them get turns and each reaches its own limit. Set SPREAD_CALLS to False
+# to go back to the fixed order above.
+SPREAD_CALLS = True
+# These have already answered many scans, so they join after the others have had
+# _HEAD_START turns each.
+_TESTED_WELL = frozenset(
+    {
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3.8-27b",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "glm-4.5-flash",
+        "clod/gemma-4-31b-it",
+        "gemma-4-26b-a4b-it-darksoul:free",
+        "gemma-4-26b-a4b-it-musica:free",
+        "aisingapore/Qwen-SEA-LION-v5-397B-A17B-Plus-NVFP4",
+        "aisingapore/Qwen-SEA-LION-v5-27B",
+        "aisingapore/Nemotron-SEA-LION-v4.8-120B-A12B",
+        "aisingapore/Qwen-SEA-LION-v4.5-27B-IT",
+        "aisingapore/Gemma-SEA-LION-v4-27B-IT",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "kilo-auto/free",
+        "stealth/glyph-cluster",
+        "liquid/lfm-3-1.7b:free",
+        "nvidia/nemotron-3.5-lightning:free",
+    }
+)
+_HEAD_START = 30
 # How long a backup provider is left alone after an error that will not fix itself.
 _BROKEN_S = 3600
 
@@ -160,6 +191,8 @@ logger = logging.getLogger("accesspilot")
 _cooling_until: dict[tuple[str, str], float] = {}
 # (base URL, model) -> rate limits in a row that did not say when to come back.
 _refusals: dict[tuple[str, str], int] = {}
+# (base URL, model) -> turns it has had since the process started (SPREAD_CALLS).
+_asked: dict[tuple[str, str], int] = {}
 
 SUPPORTS_IMAGES = False
 
@@ -291,6 +324,11 @@ def _cool_down(route: _Route, response: requests.Response | None) -> None:
 
 def _ready_at(route: _Route) -> float:
     return _cooling_until.get((route.base_url, route.model), 0.0)
+
+
+def _turns(route: _Route) -> int:
+    start = _HEAD_START if route.model in _TESTED_WELL else 0
+    return _asked.get((route.base_url, route.model), start)
 
 
 def _pick_route(
@@ -435,7 +473,11 @@ def llm_chat(
     request_id = uuid.uuid4().hex[:8]
     give_up_at = time.monotonic() + _MAX_REQUEST_S
     while True:
+        if SPREAD_CALLS:
+            routes = sorted(routes, key=_turns)  # ties keep the fixed order
         route = _pick_route(routes, failed)
+        if SPREAD_CALLS:
+            _asked[(route.base_url, route.model)] = _turns(route) + 1
         started = time.monotonic()
         _in_flight[request_id] = (route, time.time())
         try:

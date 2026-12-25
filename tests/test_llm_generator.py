@@ -374,6 +374,35 @@ class AddedProviderTests(unittest.TestCase):
         self.assertNotIn("response_format", llm._body(plain, glyph))
 
 
+class SpreadTests(unittest.TestCase):
+    def setUp(self):
+        _isolate_config(
+            self,
+            {
+                "LLM_API_KEY": "k",
+                "LLM_MODEL": "openai/gpt-oss-20b",
+                "LLM_FALLBACK_MODELS": "none",
+                "GEMINI_API_KEY": "g",
+                "GEMINI_MODELS": "little-tested",
+            },
+        )
+        for patcher in (
+            mock.patch.object(llm, "SPREAD_CALLS", True),
+            mock.patch.object(llm, "_HEAD_START", 2),
+            mock.patch.dict(llm._asked, clear=True),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_less_tested_model_goes_first_and_then_both_share(self):
+        with mock.patch("requests.post", return_value=_resp(200, OK_BODY)) as post:
+            for _ in range(5):
+                llm.llm_chat("p")
+        asked = [call.kwargs["json"]["model"] for call in post.call_args_list]
+        new, old = "little-tested", "openai/gpt-oss-20b"
+        self.assertEqual(asked, [new, new, old, new, old])
+
+
 class LLMConfigTests(unittest.TestCase):
     """Settings are read on every call, so a .env file created or edited after
     the process started is picked up."""
